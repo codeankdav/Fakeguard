@@ -104,7 +104,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </Sheet>
             {isInvestigation ? <h1 className="workspace-investigation-title">Bring the signal into focus.</h1> : <div><p className="font-mono-tech text-[10px] uppercase tracking-[.18em] text-slate-500">Private intelligence workspace</p><p className="hidden text-xs text-slate-300 sm:block">Evidence in context. Uncertainty in view.</p></div>}
           </div>
-          <div className="flex items-center gap-3"><span className="hidden items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-1.5 text-[11px] text-emerald-200 sm:inline-flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />Local workspace</span><div className="hidden md:block">{identity}</div></div>
+          <div className="flex items-center gap-3"><span className="hidden items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-1.5 text-[11px] text-emerald-200 sm:inline-flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />{import.meta.env.PROD ? "Protected workspace" : "Development workspace"}</span><div className="hidden md:block">{identity}</div></div>
         </header>
         <main ref={scrollContainerRef} className={`workspace-scroll w-full min-h-0 flex-1 ${isInvestigation ? "workspace-scroll-compact" : ""}`}><div className="mx-auto w-full max-w-[1440px] px-4 py-7 md:px-8 md:py-10 xl:px-12">{children}</div></main>
       </div>

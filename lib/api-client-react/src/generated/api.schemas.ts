@@ -226,6 +226,99 @@ export const ArticleVerdict = {
   uncertain: 'uncertain',
 } as const;
 
+export type VerificationResponseSchemaVersion = typeof VerificationResponseSchemaVersion[keyof typeof VerificationResponseSchemaVersion];
+
+
+export const VerificationResponseSchemaVersion = {
+  '10': '1.0',
+} as const;
+
+export type VerificationResultSchemaVersion = typeof VerificationResultSchemaVersion[keyof typeof VerificationResultSchemaVersion];
+
+
+export const VerificationResultSchemaVersion = {
+  '10': '1.0',
+} as const;
+
+export type VerificationResultStatus = typeof VerificationResultStatus[keyof typeof VerificationResultStatus];
+
+
+export const VerificationResultStatus = {
+  supported: 'supported',
+  contradicted: 'contradicted',
+  mixed: 'mixed',
+  insufficient_evidence: 'insufficient_evidence',
+  unavailable: 'unavailable',
+} as const;
+
+export type VerificationClaimOutcome = typeof VerificationClaimOutcome[keyof typeof VerificationClaimOutcome];
+
+
+export const VerificationClaimOutcome = {
+  supported: 'supported',
+  contradicted: 'contradicted',
+  mixed: 'mixed',
+  insufficient_evidence: 'insufficient_evidence',
+  unavailable: 'unavailable',
+} as const;
+
+export interface VerificationClaim {
+  id: string;
+  claimText: string;
+  claimType: string;
+  outcome: VerificationClaimOutcome;
+  rationale: string;
+}
+
+export type VerificationEvidenceStatus = typeof VerificationEvidenceStatus[keyof typeof VerificationEvidenceStatus];
+
+
+export const VerificationEvidenceStatus = {
+  retrieved: 'retrieved',
+  unavailable: 'unavailable',
+  insufficient: 'insufficient',
+  rejected: 'rejected',
+} as const;
+
+export interface VerificationEvidence {
+  id: string;
+  /** @nullable */
+  claimId?: string | null;
+  sourceUrl: string;
+  /** @nullable */
+  publisher?: string | null;
+  /** @nullable */
+  title?: string | null;
+  /** @nullable */
+  publishedAt?: string | null;
+  /** @nullable */
+  retrievedPassage?: string | null;
+  retrievedAt: string;
+  status: VerificationEvidenceStatus;
+}
+
+export interface VerificationCitation {
+  id: string;
+  claimId: string;
+  evidenceId: string;
+}
+
+export interface VerificationResult {
+  id: string;
+  articleId: number;
+  schemaVersion: VerificationResultSchemaVersion;
+  status: VerificationResultStatus;
+  summaryText: string;
+  claims: VerificationClaim[];
+  evidence: VerificationEvidence[];
+  citations: VerificationCitation[];
+}
+
+export interface VerificationResponse {
+  schemaVersion: VerificationResponseSchemaVersion;
+  verification: VerificationResult;
+}
+
 export interface Article {
   id: number;
   /** @nullable */
@@ -246,6 +339,7 @@ export interface Article {
   shareToken?: string | null;
   analyzedAt: string;
   createdAt: string;
+  verification?: VerificationResponse;
 }
 
 export type ArticleInput = ({

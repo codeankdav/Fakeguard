@@ -39,6 +39,7 @@ export type LookupFn = (
 ) => Promise<LookupAddress[]>;
 
 export interface SafeFetchOptions {
+  signal?: AbortSignal;
   maxRedirects?: number;
   timeoutMs?: number;
   maxBytes?: number;
@@ -219,6 +220,7 @@ async function executeSingleRequest(
   lookupFn: LookupFn,
   httpRequestFn: typeof http.request,
   httpsRequestFn: typeof https.request,
+  signal?: AbortSignal,
 ): Promise<{ status: number; location?: string; contentType: string; body: string }> {
   const remainingMs = deadlineMs - Date.now();
   if (remainingMs <= 0) {
@@ -230,12 +232,16 @@ async function executeSingleRequest(
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finishError = (err: SafeFetchError) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       reject(err);
     };
+    const abort = () => finishError(new SafeFetchError("TIMEOUT", "Article retrieval was cancelled."));
+    if (signal?.aborted) { abort(); return; }
+    signal?.addEventListener("abort", abort, { once: true });
 
     const customLookup: http.RequestOptions["lookup"] = (hostname, lookupOptions, callback) => {
       const respond = (addresses: LookupAddress[]) => {
@@ -306,7 +312,8 @@ async function executeSingleRequest(
           res.resume();
           if (settled) return;
           settled = true;
-          clearTimeout(timer);
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
           resolve({ status, location, contentType: "", body: "" });
           return;
         }
@@ -380,6 +387,7 @@ async function executeSingleRequest(
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          signal?.removeEventListener("abort", abort);
           resolve({
             status,
             contentType: mediaType,
@@ -396,7 +404,7 @@ async function executeSingleRequest(
       },
     );
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       req.destroy();
       finishError(new SafeFetchError("TIMEOUT", "Timed out while fetching article URL."));
     }, remainingMs);
@@ -446,6 +454,7 @@ export async function safeFetchText(
       lookupFn,
       httpRequestFn,
       httpsRequestFn,
+      options.signal,
     );
 
     if (REDIRECT_STATUSES.has(result.status)) {

@@ -8,6 +8,7 @@ import { requirePermission } from "../middlewares/require-permission";
 import { resolveTrustedRole } from "../lib/auth/roles";
 import { recordAdminAuditEvent } from "../services/admin-audit.service";
 import { probeClerk, probeGroq, probeUpstash } from "../services/admin-health-probes";
+import { getVerificationUsage } from "../services/verification/operational";
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
@@ -94,6 +95,12 @@ router.get("/system-health", requirePermission("admin:metrics"), async (req, res
   }
   res.setHeader("Cache-Control", "private, no-store");
   return res.json({ api: "healthy", neon: database, clerk, groq, model, redis, requestLatency: "available_in_platform_logs", inferenceMetrics: "available_in_platform_logs", failureTelemetry: "available_in_platform_logs", rateLimitUsage: "available_in_platform_logs", resourceUsage: "unavailable", text: "enabled", url: "enabled", image: "disabled", audio: "disabled", video: "disabled" });
+});
+
+router.get("/verification-usage", requirePermission("admin:metrics"), async (req, res) => {
+  await recordAdminAuditEvent({ actorUserId: (req as AuthenticatedRequest).userId, action: "admin.verification_usage.read", outcome: "success" });
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.json({ enabled: process.env.TRUSTSHIELD_VERIFICATION_ENABLED === "true", metrics: getVerificationUsage(), estimatedCostUsd: null, note: "Measured provider usage and cost are unavailable until live providers are activated." });
 });
 
 router.get("/audit-logs", requirePermission("admin:audit"), async (req, res) => {

@@ -265,6 +265,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
 
+  /articles/{id}/verification:
+    get:
+      operationId: getArticleVerification
+      tags: [articles]
+      summary: Get owner-scoped persisted claim verification
+      security:
+        - ClerkSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Versioned claim and evidence verification result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerificationResponse" }
+        "404": { description: Not found }
+
   /articles/{id}/share:
     post:
       operationId: shareArticle
@@ -447,6 +467,8 @@ components:
         createdAt:
           type: string
           format: date-time
+        verification:
+          $ref: "#/components/schemas/VerificationResponse"
       required:
         - id
         - verdict
@@ -457,6 +479,54 @@ components:
         - positiveIndicators
         - analyzedAt
         - createdAt
+
+    VerificationEvidence:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        claimId: { type: [string, "null"], format: uuid }
+        sourceUrl: { type: string, format: uri }
+        publisher: { type: [string, "null"] }
+        title: { type: [string, "null"] }
+        publishedAt: { type: [string, "null"], format: date-time }
+        retrievedPassage: { type: [string, "null"] }
+        retrievedAt: { type: string, format: date-time }
+        status: { type: string, enum: [retrieved, unavailable, insufficient, rejected] }
+      required: [id, sourceUrl, retrievedAt, status]
+    VerificationClaim:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        claimText: { type: string }
+        claimType: { type: string }
+        outcome: { type: string, enum: [supported, contradicted, mixed, insufficient_evidence, unavailable] }
+        rationale: { type: string }
+      required: [id, claimText, claimType, outcome, rationale]
+    VerificationCitation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        claimId: { type: string, format: uuid }
+        evidenceId: { type: string, format: uuid }
+      required: [id, claimId, evidenceId]
+    VerificationResult:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        articleId: { type: integer }
+        schemaVersion: { type: string, enum: ["1.0"] }
+        status: { type: string, enum: [supported, contradicted, mixed, insufficient_evidence, unavailable] }
+        summaryText: { type: string }
+        claims: { type: array, items: { $ref: "#/components/schemas/VerificationClaim" } }
+        evidence: { type: array, items: { $ref: "#/components/schemas/VerificationEvidence" } }
+        citations: { type: array, items: { $ref: "#/components/schemas/VerificationCitation" } }
+      required: [id, articleId, schemaVersion, status, summaryText, claims, evidence, citations]
+    VerificationResponse:
+      type: object
+      properties:
+        schemaVersion: { type: string, enum: ["1.0"] }
+        verification: { $ref: "#/components/schemas/VerificationResult" }
+      required: [schemaVersion, verification]
 
     ArticleInput:
       type: object

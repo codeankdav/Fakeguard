@@ -11,6 +11,11 @@ import {
 import { SafeFetchError } from "../lib/safe-fetch";
 import { createRateLimitStore } from "../lib/rate-limit";
 import { analyzeTextWithLLM } from "../services/inference/text-inference.service";
+import { createGroqClient } from "../services/inference/text-inference.service";
+import { extractFactualClaims, adjudicateEvidence, isVerificationEnabled, verifyClaims } from "../services/verification/verification.service";
+import { createVerificationProviders } from "../services/verification/providers";
+import { getVerificationForOwner, persistVerificationResult } from "../services/verification/persistence.service";
+import { createVerificationBudget } from "../services/verification/budget";
 import { ArticleExtractionError } from "../services/inference/url-html-extraction";
 import {
   extractArticleTextFromUrl,
@@ -157,6 +162,15 @@ router.post("/", requireAuth, async (req: any, res) => {
   }
 
   let analysis: any;
+  let verification: any = {
+    schemaVersion: "1.0",
+    enabled: false,
+    status: "unavailable",
+    claims: [],
+    evidence: [],
+    assessments: [],
+    summary: { schemaVersion: "1.0", status: "unavailable", counts: { supported: 0, contradicted: 0, mixed: 0, insufficient_evidence: 0, unavailable: 0 }, text: "Live verification is disabled by feature flag." },
+  };
   const inferenceStartedAt = Date.now();
   try {
     analysis = await analyzeTextWithLLM(textToAnalyze, {
@@ -181,11 +195,45 @@ router.post("/", requireAuth, async (req: any, res) => {
         stage: "inference",
       });
     }
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+      return res.status(504).json({
+        error: "The inference provider timed out. Try a shorter article again later.",
+        code: "ANALYSIS_PROVIDER_TIMEOUT",
+        stage: "inference",
+      });
+    }
+    if (status === 400) {
+      return res.status(502).json({
+        error: "The inference provider rejected the structured analysis request.",
+        code: "ANALYSIS_PROVIDER_INVALID_REQUEST",
+        stage: "inference",
+      });
+    }
     return res.status(502).json({
       error: "AI analysis failed. Please try again later.",
       code: "ANALYSIS_FAILED",
       stage: "inference",
     });
+  }
+
+  if (isVerificationEnabled()) {
+    const verificationKey = process.env.GROQ_API_KEY?.trim();
+    const verificationBudget = createVerificationBudget();
+    if (verificationKey && verificationBudget) {
+      try {
+        const client = createGroqClient(verificationKey);
+        const claims = await extractFactualClaims(textToAnalyze, client, { maxClaims: 3 });
+        const collected = await verifyClaims(claims, createVerificationProviders(), { maxClaims: 3, maxSearches: 3, maxEvidenceFetches: 6, concurrency: 2, globalBudget: verificationBudget, investigationId: String(req.id ?? `${req.userId}:${Date.now()}`) });
+        const canAdjudicate = collected.evidence.some((item) => item.status === "retrieved") && await verificationBudget.reserve("adjudication", String(req.id ?? `${req.userId}:${Date.now()}`), 700);
+        const adjudicated = canAdjudicate ? await adjudicateEvidence(collected.claims, collected.evidence, client) : { assessments: [], summary: { schemaVersion: "1.0" as const, status: collected.status, counts: { supported: 0, contradicted: 0, mixed: 0, insufficient_evidence: collected.claims.length, unavailable: 0 }, text: canAdjudicate ? collected.limitation : "Verification adjudication budget is exhausted; no conclusive outcome was produced." } };
+        verification = { schemaVersion: "1.0", enabled: true, status: adjudicated.summary.status, claims: collected.claims, evidence: collected.evidence, assessments: adjudicated.assessments, summary: adjudicated.summary };
+      } catch (error) {
+        req.log?.warn({ event: "verification.unavailable", reason: error instanceof Error ? error.name : "unknown" }, "Verification unavailable");
+        verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification could not complete because a provider or adjudication stage was unavailable." } };
+      }
+    } else {
+      verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification is enabled but its provider credential or atomic budget is unavailable." } };
+    }
   }
 
   const [article] = await db
@@ -204,7 +252,27 @@ router.post("/", requireAuth, async (req: any, res) => {
     })
     .returning();
 
-  return res.status(201).json(article);
+  if (verification.enabled && verification.claims.length && verification.status !== "unavailable") {
+    try {
+      const persistedId = await persistVerificationResult({ articleId: article.id, userId: req.userId, claims: verification.claims, evidence: verification.evidence, assessments: verification.assessments, summary: verification.summary });
+      verification = { ...verification, resultId: persistedId };
+    } catch (error) {
+      req.log?.warn({ event: "verification.persistence_failed", reason: error instanceof Error ? error.name : "unknown" }, "Verification persistence unavailable");
+      verification = { ...verification, status: "unavailable", summary: { ...verification.summary, status: "unavailable", text: "Verification completed but could not be persisted." } };
+    }
+  }
+
+  return res.status(201).json({ ...article, verification });
+});
+
+router.get("/:id/verification", requireAuth, async (req: any, res) => {
+  const parsed = GetArticleParams.safeParse({ id: Number(req.params.id) });
+  if (!parsed.success) return res.status(400).json({ error: "Invalid id" });
+  const article = await db.select({ id: articlesTable.id }).from(articlesTable).where(and(eq(articlesTable.id, parsed.data.id), eq(articlesTable.userId, req.userId))).then((rows) => rows[0]);
+  if (!article) return res.status(404).json({ error: "Not found" });
+  const verification = await getVerificationForOwner(article.id, req.userId);
+  if (!verification) return res.status(404).json({ code: "VERIFICATION_NOT_FOUND", error: "No persisted verification result is available for this article." });
+  return res.json({ schemaVersion: "1.0", verification });
 });
 
 // Public report sharing is disabled for the V1 release boundary.

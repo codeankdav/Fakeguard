@@ -1,7 +1,7 @@
 import { useRoute } from "wouter";
 import { Link } from "wouter";
 import { useAuth } from "@clerk/react";
-import { useGetArticle } from "@workspace/api-client-react";
+import { useGetArticle, useGetArticleVerification } from "@workspace/api-client-react";
 import { AnalysisResult } from "@/components/analysis-result";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ReportFrame } from "@/components/report/report-frame";
@@ -15,6 +15,10 @@ export default function ArticlePage() {
   const { data: article, isLoading, isError } = useGetArticle(
     articleId,
     { query: { enabled: Boolean(isLoaded && isSignedIn && articleId), queryKey: ["legacy-article-detail", userId ?? "guest", articleId] } }
+  );
+  const { data: verificationResponse, isLoading: verificationLoading, isError: verificationError } = useGetArticleVerification(
+    articleId,
+    { query: { enabled: Boolean(isLoaded && isSignedIn && articleId), queryKey: ["article-verification", userId ?? "guest", articleId] } },
   );
 
   if (isLoading) {
@@ -43,10 +47,13 @@ export default function ArticlePage() {
     );
   }
 
+  const reportArticle = verificationResponse?.verification ? { ...article, verification: verificationResponse } : article;
   return (
     <ReportFrame modality={article.url ? "URL / article" : "Text"} title={article.title || "Article analysis"} analysisId={String(article.id)} createdAt={article.analyzedAt} executionStatus="completed">
-      <AnalysisResult 
-        article={article} 
+        <AnalysisResult
+        article={reportArticle}
+        verificationLoading={verificationLoading}
+        verificationError={verificationError}
         showSubmittedContent
       />
     </ReportFrame>

@@ -9,6 +9,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 
 const previews = ([[Image, "Image"], [Mic, "Audio"], [Video, "Video"]] as const).map(([icon, label], index) => ({ icon, label, note: ["Visual provenance", "Voice integrity", "Frame continuity"][index], code: ["IMG / 02", "AUD / 03", "VID / 04"][index], availability: "Coming Soon" }));
+function readableAnalysisError(error: any): string {
+  const payload = error?.data ?? error?.response?.data;
+  if (payload?.error) return payload.error;
+  return "The request could not be completed. Check the URL and try an individual article page.";
+}
 
 export default function Analyze() {
   const [, setLocation] = useLocation();
@@ -20,7 +25,7 @@ export default function Analyze() {
   const [title, setTitle] = useState("");
   const analyze = useAnalyzeArticle({ mutation: {
     onSuccess: (record) => setLocation(`/articles/${record.id}`),
-    onError: (error: any) => toast({ title: "Analysis unavailable", description: error?.data?.error ?? "The request could not be completed.", variant: "destructive" }),
+    onError: (error: any) => toast({ title: "Analysis unavailable", description: readableAnalysisError(error), variant: "destructive" }),
   } });
   const submit = (event: FormEvent) => {
     event.preventDefault();

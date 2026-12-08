@@ -33,7 +33,8 @@ import type {
   GetAdminAuditLogsParams,
   GetAdminUsersParams,
   HealthStatus,
-  ListArticlesParams
+  ListArticlesParams,
+  VerificationResponse
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -1127,6 +1128,83 @@ export const useDeleteArticle = <TError = ErrorType<ApiError>,
       > => {
       return useMutation(getDeleteArticleMutationOptions(options));
     }
+
+export const getGetArticleVerificationUrl = (id: number,) => {
+
+
+
+
+  return `/api/articles/${id}/verification`
+}
+
+/**
+ * @summary Get owner-scoped persisted claim verification
+ */
+export const getArticleVerification = async (id: number, options?: RequestInit): Promise<VerificationResponse> => {
+
+  return customFetch<VerificationResponse>(getGetArticleVerificationUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetArticleVerificationQueryKey = (id: number,) => {
+    return [
+    `/api/articles/${id}/verification`
+    ] as const;
+    }
+
+
+export const getGetArticleVerificationQueryOptions = <TData = Awaited<ReturnType<typeof getArticleVerification>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getArticleVerification>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetArticleVerificationQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getArticleVerification>>> = ({ signal }) => getArticleVerification(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getArticleVerification>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetArticleVerificationQueryResult = NonNullable<Awaited<ReturnType<typeof getArticleVerification>>>
+export type GetArticleVerificationQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get owner-scoped persisted claim verification
+ */
+
+export function useGetArticleVerification<TData = Awaited<ReturnType<typeof getArticleVerification>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getArticleVerification>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetArticleVerificationQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getShareArticleUrl = (id: number,) => {
 

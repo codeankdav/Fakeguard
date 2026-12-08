@@ -1,0 +1,16 @@
+# Copy to an untracked local file for an approved isolated run only.
+# Never use production values and never commit the copy.
+NODE_ENV=integration
+TRUSTSHIELD_VERIFICATION_ENABLED=false
+VERIFICATION_BUDGET_ATOMIC=false
+DATABASE_URL_UNPOOLED=postgresql://ISOLATED_ROLE:ISOLATED_PASSWORD@ISOLATED_HOST/ISOLATED_DATABASE?sslmode=verify-full
+UPSTASH_REDIS_REST_URL=https://ISOLATED_NAMESPACE.upstash.io
+UPSTASH_REDIS_REST_TOKEN=REDACTED_ISOLATED_TOKEN
+GOOGLE_FACT_CHECK_API_KEY=REDACTED_ISOLATED_KEY
+BRAVE_SEARCH_API_KEY=REDACTED_ISOLATED_KEY
+TRUSTSHIELD_BRAVE_ENABLED=false
+VERIFICATION_EVIDENCE_CACHE_TTL_MS=900000
+
+# Before enabling the flag, replace the database guard's expected identity in a
+# reviewed isolated-only configuration, or use a disposable database matching
+# the existing guard contract. Never weaken the guard for convenience.

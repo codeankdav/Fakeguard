@@ -163,7 +163,40 @@ export const ListArticlesResponseItem = zod.object({
   "positiveIndicators": zod.array(zod.string()),
   "shareToken": zod.string().nullish(),
   "analyzedAt": zod.coerce.date(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "verification": zod.object({
+  "schemaVersion": zod.enum(['1.0']),
+  "verification": zod.object({
+  "id": zod.uuid(),
+  "articleId": zod.number(),
+  "schemaVersion": zod.enum(['1.0']),
+  "status": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']),
+  "summaryText": zod.string(),
+  "claims": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimText": zod.string(),
+  "claimType": zod.string(),
+  "outcome": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']),
+  "rationale": zod.string()
+})),
+  "evidence": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimId": zod.uuid().nullish(),
+  "sourceUrl": zod.url(),
+  "publisher": zod.string().nullish(),
+  "title": zod.string().nullish(),
+  "publishedAt": zod.coerce.date().nullish(),
+  "retrievedPassage": zod.string().nullish(),
+  "retrievedAt": zod.coerce.date(),
+  "status": zod.enum(['retrieved', 'unavailable', 'insufficient', 'rejected'])
+})),
+  "citations": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimId": zod.uuid(),
+  "evidenceId": zod.uuid()
+}))
+})
+}).optional()
 })
 export const ListArticlesResponse = zod.array(ListArticlesResponseItem)
 
@@ -221,7 +254,40 @@ export const GetArticleResponse = zod.object({
   "positiveIndicators": zod.array(zod.string()),
   "shareToken": zod.string().nullish(),
   "analyzedAt": zod.coerce.date(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "verification": zod.object({
+  "schemaVersion": zod.enum(['1.0']),
+  "verification": zod.object({
+  "id": zod.uuid(),
+  "articleId": zod.number(),
+  "schemaVersion": zod.enum(['1.0']),
+  "status": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']),
+  "summaryText": zod.string(),
+  "claims": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimText": zod.string(),
+  "claimType": zod.string(),
+  "outcome": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']),
+  "rationale": zod.string()
+})),
+  "evidence": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimId": zod.uuid().nullish(),
+  "sourceUrl": zod.url(),
+  "publisher": zod.string().nullish(),
+  "title": zod.string().nullish(),
+  "publishedAt": zod.coerce.date().nullish(),
+  "retrievedPassage": zod.string().nullish(),
+  "retrievedAt": zod.coerce.date(),
+  "status": zod.enum(['retrieved', 'unavailable', 'insufficient', 'rejected'])
+})),
+  "citations": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimId": zod.uuid(),
+  "evidenceId": zod.uuid()
+}))
+})
+}).optional()
 })
 
 
@@ -230,6 +296,48 @@ export const GetArticleResponse = zod.object({
  */
 export const DeleteArticleParams = zod.object({
   "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary Get owner-scoped persisted claim verification
+ */
+export const GetArticleVerificationParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetArticleVerificationResponse = zod.object({
+  "schemaVersion": zod.enum(['1.0']),
+  "verification": zod.object({
+  "id": zod.uuid(),
+  "articleId": zod.number(),
+  "schemaVersion": zod.enum(['1.0']),
+  "status": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']),
+  "summaryText": zod.string(),
+  "claims": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimText": zod.string(),
+  "claimType": zod.string(),
+  "outcome": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']),
+  "rationale": zod.string()
+})),
+  "evidence": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimId": zod.uuid().nullish(),
+  "sourceUrl": zod.url(),
+  "publisher": zod.string().nullish(),
+  "title": zod.string().nullish(),
+  "publishedAt": zod.coerce.date().nullish(),
+  "retrievedPassage": zod.string().nullish(),
+  "retrievedAt": zod.coerce.date(),
+  "status": zod.enum(['retrieved', 'unavailable', 'insufficient', 'rejected'])
+})),
+  "citations": zod.array(zod.object({
+  "id": zod.uuid(),
+  "claimId": zod.uuid(),
+  "evidenceId": zod.uuid()
+}))
+})
 })
 
 

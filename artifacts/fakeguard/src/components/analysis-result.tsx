@@ -5,10 +5,25 @@ import type { Article } from "@workspace/api-client-react";
 import { AlertTriangle, CheckCircle2, CircleHelp, Cpu, ExternalLink, FileText, Link2, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 import { AvailabilitySummary, EvidenceCountBars, FindingCard, OutcomeTag, ReportTimeline, ScoreDial } from "@/components/report/report-visuals";
 
-interface AnalysisResultProps { article: Article; showSubmittedContent?: boolean }
+interface AnalysisResultProps { article: Article; showSubmittedContent?: boolean; verificationLoading?: boolean; verificationError?: boolean }
+type VerificationOutcome = "supported" | "contradicted" | "mixed" | "insufficient_evidence" | "unavailable";
+type VerificationView = { status: string; claims: Array<{ id: string; text: string; outcome: VerificationOutcome; rationale?: string; citationIds: string[] }>; evidence: Array<{ id: string; claimId: string; sourceUrl: string; publisher?: string; title?: string; publishedAt?: string; retrievedAt?: string; retrievedPassage: string; status: string }>; summary?: string };
+const safeEvidenceHref = (value: string) => { try { const url = new URL(value); return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null; } catch { return null; } };
+const normalizeVerification = (value: unknown): VerificationView | null => {
+  if (!value || typeof value !== "object") return null;
+  const wrapper = value as Record<string, unknown>;
+  const raw = wrapper.verification && typeof wrapper.verification === "object" ? wrapper.verification as Record<string, unknown> : wrapper;
+  const rawClaims = Array.isArray(raw.claims) ? raw.claims : [];
+  const assessments = Array.isArray(raw.assessments) ? raw.assessments : [];
+  const assessmentByClaim = new Map(assessments.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object")).map((item) => [String(item.claimId ?? ""), item]));
+  const claims = rawClaims.flatMap((item, index) => { if (!item || typeof item !== "object") return []; const claim = item as Record<string, unknown>; const id = String(claim.id ?? `claim-${index + 1}`); const assessment = assessmentByClaim.get(id); const outcome = String(claim.outcome ?? assessment?.outcome ?? "unavailable") as VerificationOutcome; const validOutcome: VerificationOutcome = ["supported", "contradicted", "mixed", "insufficient_evidence", "unavailable"].includes(outcome) ? outcome : "unavailable"; return [{ id, text: String(claim.text ?? claim.claimText ?? "").trim(), outcome: validOutcome, rationale: typeof claim.rationale === "string" ? claim.rationale : typeof assessment?.rationale === "string" ? assessment.rationale : undefined, citationIds: Array.isArray(claim.citationIds) ? claim.citationIds.map(String) : Array.isArray(assessment?.citationIds) ? assessment.citationIds.map(String) : [] }]; }).filter((claim) => claim.text);
+  const evidence = (Array.isArray(raw.evidence) ? raw.evidence : []).flatMap((item) => { if (!item || typeof item !== "object") return []; const record = item as Record<string, unknown>; const passage = typeof record.retrievedPassage === "string" ? record.retrievedPassage.trim() : ""; const sourceUrl = typeof record.sourceUrl === "string" ? record.sourceUrl : ""; if (!passage || !sourceUrl) return []; return [{ id: String(record.id ?? ""), claimId: String(record.claimId ?? ""), sourceUrl, publisher: typeof record.publisher === "string" ? record.publisher : undefined, title: typeof record.title === "string" ? record.title : undefined, publishedAt: typeof record.publishedAt === "string" ? record.publishedAt : undefined, retrievedAt: typeof record.retrievedAt === "string" ? record.retrievedAt : undefined, retrievedPassage: passage, status: String(record.status ?? "retrieved") }]; });
+  return { status: String(raw.status ?? "unavailable"), claims, evidence, summary: typeof raw.summaryText === "string" ? raw.summaryText : typeof (raw.summary as Record<string, unknown> | undefined)?.text === "string" ? String((raw.summary as Record<string, unknown>).text) : undefined };
+};
+const verificationOutcomeLabel: Record<VerificationOutcome, string> = { supported: "Supported", contradicted: "Contradicted", mixed: "Mixed evidence", insufficient_evidence: "Insufficient evidence", unavailable: "Unavailable" };
 type GroupKey = "evidence" | "concerns" | "indicators";
 type EvidenceGroup = { key: GroupKey; label: string; count: number; color: string; tone: "blue" | "red" | "green"; items: string[] };
-const sections = [["report-summary", "Assessment"], ["report-overview", "Analytics"], ["report-findings", "Findings"], ["report-source", "Record"], ["report-limits", "Limitations"], ["report-explanation", "Explanation"]] as const;
+const sections = [["report-summary", "Assessment"], ["report-verification", "Verification"], ["report-overview", "Analytics"], ["report-findings", "Findings"], ["report-source", "Record"], ["report-limits", "Limitations"], ["report-explanation", "Explanation"]] as const;
 const safeList = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
 
 function CountUp({ value, className = "" }: { value: number; className?: string }) {
@@ -49,7 +64,18 @@ function EvidenceDonut({ groups, selected, onSelect }: { groups: EvidenceGroup[]
   </section>;
 }
 
-export function AnalysisResult({ article, showSubmittedContent = false }: AnalysisResultProps) {
+function VerificationPanel({ value, loading, error }: { value: unknown; loading?: boolean; error?: boolean }) {
+  const verification = normalizeVerification(value);
+  if (loading) return <section id="report-verification" className="report-verification-panel ts-panel" aria-busy="true"><p className="ts-kicker">Independent verification</p><h2 className="font-display">Checking claim evidence…</h2><div className="verification-loading" aria-hidden="true"><span/><span/><span/></div><p className="report-caveat">The legacy assessment remains available while verification is retrieved.</p></section>;
+  if (error) return <section id="report-verification" className="report-verification-panel ts-panel"><p className="ts-kicker">Independent verification</p><h2 className="font-display">Verification unavailable</h2><p>Evidence could not be retrieved for this report. No claim verdict or citation has been inferred.</p></section>;
+  if (!verification || !verification.claims.length) return <section id="report-verification" className="report-verification-panel ts-panel"><p className="ts-kicker">Independent verification</p><h2 className="font-display">Verification is not available</h2><p>Live verification is disabled or no verification record exists. The legacy V1 report is preserved without fabricated evidence.</p></section>;
+  const counts = verification.claims.reduce<Record<VerificationOutcome, number>>((acc, claim) => { acc[claim.outcome] += 1; return acc; }, { supported: 0, contradicted: 0, mixed: 0, insufficient_evidence: 0, unavailable: 0 });
+  const evidenceById = new Map(verification.evidence.map((item) => [item.id, item]));
+  const partial = verification.status === "partial" || counts.unavailable > 0;
+  return <section id="report-verification" className="report-verification-panel ts-panel"><div className="report-section-heading"><div><p className="ts-kicker">Independent verification · claim coverage</p><h2 className="font-display">Evidence, claim by claim.</h2></div><span className={`verification-status verification-status-${verification.status}`}>{partial ? "Partial result" : verification.status.replaceAll("_", " ")}</span></div><p className="verification-summary">{verification.summary || "Each outcome reflects only validated retrieved evidence. Missing evidence is not treated as proof of misinformation."}</p><div className="verification-distribution" aria-label="Claim outcome counts">{(Object.keys(verificationOutcomeLabel) as VerificationOutcome[]).map((outcome) => <div key={outcome} className={`verification-count verification-count-${outcome}`}><span>{verificationOutcomeLabel[outcome]}</span><b>{counts[outcome]}</b><i style={{ width: `${verification.claims.length ? counts[outcome] / verification.claims.length * 100 : 0}%` }} /></div>)}</div><div className="verification-claims">{verification.claims.map((claim) => { const evidence = claim.citationIds.map((id) => evidenceById.get(id)).filter((item): item is NonNullable<typeof item> => Boolean(item)); return <details key={claim.id} className="verification-claim"><summary><span className={`verification-outcome verification-outcome-${claim.outcome}`}>{verificationOutcomeLabel[claim.outcome]}</span><span className="verification-claim-text">{claim.text}</span><span aria-hidden="true">⌄</span></summary><div className="verification-claim-body"><p>{claim.rationale || "No additional rationale was recorded."}</p>{evidence.length ? <div className="verification-evidence-grid">{evidence.map((item) => { const href = safeEvidenceHref(item.sourceUrl); return <article key={item.id} className="verification-evidence-card"><div className="verification-evidence-meta"><span>{item.publisher || "Publisher unavailable"}</span>{item.publishedAt && <time dateTime={item.publishedAt}>Published {new Date(item.publishedAt).toLocaleDateString()}</time>}</div><h4>{item.title || "Retrieved evidence"}</h4><blockquote>{item.retrievedPassage}</blockquote><div className="verification-evidence-footer"><span>{item.retrievedAt ? `Retrieved ${new Date(item.retrievedAt).toLocaleDateString()}` : "Retrieved passage"}</span>{href && item.status === "retrieved" ? <a href={href} target="_blank" rel="noopener noreferrer">Open source <ExternalLink aria-hidden="true"/></a> : <span>{item.status === "retrieved" ? "Source link unavailable" : item.status.replaceAll("_", " ")}</span>}</div></article>; })}</div> : <p className="verification-no-evidence">No independently retrieved evidence is attached to this claim.</p>}</div></details>; })}</div></section>;
+}
+
+export function AnalysisResult({ article, showSubmittedContent = false, verificationLoading = false, verificationError = false }: AnalysisResultProps) {
   const [selected, setSelected] = useState<GroupKey | null>(null);
   const [activeSection, setActiveSection] = useState<string>("report-summary");
   const reportRef = useRef<HTMLDivElement>(null);
@@ -69,7 +95,7 @@ export function AnalysisResult({ article, showSubmittedContent = false }: Analys
   const availability = [
     { label: "Source reference", state: article.url || article.content ? "available" as const : "unavailable" as const, detail: article.url ? "Submitted URL" : article.content ? "Submitted text" : undefined },
     { label: "Model output", state: "available" as const, detail: "Language-model assessment" },
-    { label: "Numerical score", state: article.verdict === "uncertain" ? "withheld" as const : typeof article.confidenceScore === "number" && Number.isFinite(article.confidenceScore) && article.confidenceScore >= 0 && article.confidenceScore <= 1 ? "available" as const : "unavailable" as const, detail: article.verdict === "uncertain" ? "Withheld for uncertain result" : undefined },
+    { label: "Numerical score", state: "withheld" as const, detail: "Withheld for V1.1 evidence-constrained assessment" },
     { label: "Supporting citations", state: "unavailable" as const },
     { label: "Independent verification", state: "unavailable" as const },
   ];
@@ -87,7 +113,6 @@ export function AnalysisResult({ article, showSubmittedContent = false }: Analys
   const outcome = article.verdict === "uncertain" ? "inconclusive" : article.verdict === "real" ? "evidence-supported" : "contradicted";
   const assessmentLabel = article.verdict === "uncertain" ? "Uncertain assessment" : article.verdict === "real" ? "Supporting assessment" : "Concerning assessment";
   const resultMeaning = article.verdict === "uncertain" ? "The model could not return a conclusive assessment." : article.verdict === "real" ? "The model returned a supporting assessment." : "The model returned a concerning assessment.";
-  const validModelScore = article.verdict !== "uncertain" && typeof article.confidenceScore === "number" && Number.isFinite(article.confidenceScore) && article.confidenceScore >= 0 && article.confidenceScore <= 1 ? article.confidenceScore : null;
   const filtered = selected ? groups.filter((group) => group.key === selected) : groups;
 
   return <div ref={reportRef} className={`report-experience report-verdict-${article.verdict}`}>
@@ -95,11 +120,13 @@ export function AnalysisResult({ article, showSubmittedContent = false }: Analys
     <nav aria-label="Report sections" className="report-navigation"><span className="report-navigation-label">REPORT INDEX</span>{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined} className={activeSection === id ? "is-active" : ""}>{label}</a>)}</nav>
 
     <section id="report-summary" className="report-summary-top scroll-mt-28">
-      <div className="report-summary-heading"><div className="report-summary-verdict"><p className="ts-kicker flex items-center gap-2"><Sparkles className="h-3.5 w-3.5"/>MODEL-GENERATED ASSESSMENT · RECORD {article.id}</p><h2 className="font-display">{assessmentLabel}</h2><p className="report-takeaway">{resultMeaning} Evidence counts below reflect returned text, not proof.</p><div className="report-summary-tags"><OutcomeTag outcome={outcome} label="Model output"/><span>{new Date(article.analyzedAt).toLocaleString()}</span>{validModelScore !== null && <span className="report-raw-score">RAW MODEL SCORE {validModelScore.toFixed(3)} · UNCALIBRATED</span>}</div></div>
+      <div className="report-summary-heading"><div className="report-summary-verdict"><p className="ts-kicker flex items-center gap-2"><Sparkles className="h-3.5 w-3.5"/>MODEL-GENERATED ASSESSMENT · RECORD {article.id}</p><h2 className="font-display">{assessmentLabel}</h2><p className="report-takeaway">{resultMeaning} Evidence counts below reflect returned text, not proof.</p><div className="report-summary-tags"><OutcomeTag outcome={outcome} label="Model output"/><span>{new Date(article.analyzedAt).toLocaleString()}</span></div></div>
         <div className="report-verdict-mark" aria-hidden="true">{article.verdict === "uncertain" ? <CircleHelp/> : article.verdict === "real" ? <ShieldCheck/> : <ShieldAlert/>}<span>ASSESSMENT<br/>STORED</span></div>
       </div>
       <div className="report-summary-counts" aria-label="Returned evidence counts">{groups.map((group) => <div key={group.key} style={{ "--count-accent": group.color } as React.CSSProperties}><span>{group.label}</span><b><CountUp value={group.count}/></b></div>)}<p><CircleHelp/> Counts show report composition and are not truth probabilities.</p></div>
     </section>
+
+    <VerificationPanel value={article.verification} loading={verificationLoading} error={verificationError}/>
 
     <motion.section id="report-overview" className="report-overview scroll-mt-16" initial={reduce ? false : { opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ root: scrollContainerRef ?? undefined, once: true, amount: .08 }} transition={{ duration: reduce ? 0 : .42 }}>
       <div className="report-overview-grid"><EvidenceDonut groups={groups} selected={selected} onSelect={setSelected}/><div className="report-overview-side"><EvidenceCountBars groups={groups.map(({ label, count, tone, key }) => ({ label, count, tone: key === "indicators" ? "green" as const : key === "concerns" ? "red" as const : tone }))}/><AvailabilitySummary rows={availability}/></div></div>
