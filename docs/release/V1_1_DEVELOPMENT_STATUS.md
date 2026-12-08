@@ -308,6 +308,64 @@ Added explicit `TRUSTSHIELD_MIGRATION_TARGET` selection. `v1` preserves the orig
 
 Migration safety tests now cover both identities and cross-target rejection. No remote preflight or migration was run.
 
+## Phase 9 · Live verification integration testing
+
+Owner-reported Preview status: commit `5c28c27` is deployed, Clerk/text analysis work, four isolated Neon migrations are applied, Google Fact Check is enabled for Preview, `preview-v11` is the Redis namespace, Brave remains disabled, and production dependency audit reported no known vulnerabilities.
+
+Local integration readiness: no approved Preview credentials are present in this process environment, so no Google, Redis, database, or authenticated Preview request was made. Local provider/budget/citation/persistence guards and homepage extraction regressions passed as part of the 49-test targeted run. Live checks remain pending, not passed.
+
+Homepage error finding: extraction checks rejection patterns against the entire cleaned body before homepage classification. Navigation text such as “subscribe” or cookie-consent copy can therefore produce `PAYWALL_OR_CONSENT` instead of `HOMEPAGE_NOT_ARTICLE`. The safer fix is to classify URL homepages before broad rejection-pattern checks, or evaluate rejection patterns only inside the dominant article candidate; no production change was made during Phase 9.
+
+Owner-only bounded checks, using Preview variables without printing them:
+
+```sh
+curl --fail-with-body --max-time 8 -sS -G 'https://factchecktools.googleapis.com/v1alpha1/claims:search' --data-urlencode 'query=the Earth orbits the Sun' --data 'pageSize=1' --data-urlencode "key=$GOOGLE_FACT_CHECK_API_KEY" >/tmp/trustshield-google-check.json
+TRUSTSHIELD_REDIS_NAMESPACE=preview-v11 node --experimental-strip-types --test artifacts/api-server/src/services/verification/budget.test.ts
+```
+
+Do not enable verification until the owner confirms Google parsing, Upstash atomic concurrency/exhaustion and namespace separation, transactional persistence/owner retrieval, and authenticated browser acceptance. Keep `TRUSTSHIELD_VERIFICATION_ENABLED=false` and `VERIFICATION_BUDGET_ATOMIC=false` until then.
+
+## Phase 9B · Live Redis integration validation and homepage extraction
+
+Implemented locally:
+
+- Added `scripts/test-live-upstash-v11.mjs`, which accepts the approved Upstash URL/token interactively, generates a unique `phase9b-*` namespace, uses the production `UpstashVerificationBudget` implementation, performs eight concurrent atomic reservations with quota exhaustion, verifies TTL, and deletes only its four generated keys. It never flushes Redis or touches V1 keys. The script was not executed in this environment.
+- Homepage classification now precedes broad subscription/consent text checks, preventing navigation links from producing paywall errors while preserving paywall detection for individual article URLs.
+- Added regression tests for homepage precedence and genuine individual-article paywalls.
+
+Verification: targeted local command passes 45 tests including the new extraction regressions and budget argument regression. Live Upstash concurrency, namespace separation, Google request, transactional persistence, authenticated retrieval, and browser checks remain pending because Preview credentials and runtime access were not available locally. Verification remains disabled.
+
+Owner command (run only with approved Preview credentials; do not log or paste secrets):
+
+```sh
+node --experimental-strip-types scripts/test-live-upstash-v11.mjs
+```
+
+## Phase 9C · Final integration and release readiness
+
+Completed locally:
+
+- Fixed the live Upstash script to use a genuinely non-echoing TTY token prompt. Non-TTY execution now fails safely rather than exposing or echoing the token.
+- Added an opt-in isolated integration test plan at `phase9-integration.test.ts` covering transactional persistence/rollback, citation integrity, owner-scoped retrieval, cascade deletion, bounded Google Fact Check, and insufficient-evidence handling. These tests remain skipped unless `TRUSTSHIELD_V11_INTEGRATION=true` is explicitly set in the protected Preview runner.
+- Confirmed homepage precedence and individual-article paywall regressions remain covered.
+
+Remaining owner actions:
+
+1. Run `node --experimental-strip-types scripts/test-live-upstash-v11.mjs` from a protected TTY with the approved Preview Upstash URL/token.
+2. Run the skipped isolated suite only against the approved Preview database/provider configuration:
+
+```sh
+TRUSTSHIELD_V11_INTEGRATION=true TRUSTSHIELD_VERIFICATION_ENABLED=false VERIFICATION_BUDGET_ATOMIC=false node --experimental-strip-types --test artifacts/api-server/src/services/verification/phase9-integration.test.ts
+```
+
+3. Complete authenticated browser acceptance and persistence/cascade verification. Keep verification disabled until all gates pass; no live credentials or integration calls were used locally.
+
+## Consolidated Phase 9C owner runner
+
+Added `scripts/run-phase9c-integration.mjs`, a single protected-TTY runner that accepts the isolated V1.1 Neon URL, Google key, and rotated Upstash credentials without echoing them; validates the allowlisted identity and verify-full TLS configuration before connecting; forces `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the supplied isolated URL; keeps verification and Brave disabled; performs bounded Google parsing, real atomic Redis reservations with temporary namespace cleanup, and synthetic transactional persistence/cascade checks. It never applies migrations or touches V1 records. The runner was not executed locally because credentials and remote access were unavailable.
+
+Local final checks: 50 test cases reported (45 passed, 5 intentionally skipped isolated integration cases), API/frontend typechecks passed, API/frontend production builds passed, full Gitleaks scan passed with no leaks, and `git diff --check` passed. Remaining owner gates are execution of the consolidated runner, authenticated Preview/browser acceptance, and explicit approval before enabling verification.
+
 ## Final isolated migration result
 
 Owner-reported isolated V1.1 Neon preflight completed successfully: all four migrations applied, nine public tables present, TLS/certificate/hostname validation passed, and no migrations remain pending. This result was supplied by the owner; no remote database was accessed from this worktree. The migration identity allowlist and target safeguards remain covered by local regression tests. Live verification remains disabled.

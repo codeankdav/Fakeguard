@@ -28,6 +28,16 @@ test("rejects homepage and section listing pages", () => {
   assert.throws(() => extractArticleDocument(listing, "https://example.test/world"), (error: any) => error.code === "SECTION_LISTING_NOT_ARTICLE" || error.code === "INSUFFICIENT_ARTICLE_CONTENT");
 });
 
+test("classifies a homepage before navigation subscription language", () => {
+  const homepage = "<html><body><nav>Subscribe to our newsletter · Sign in</nav><h1>News</h1><a href='/a'>Story</a></body></html>";
+  assert.throws(() => extractArticleDocument(homepage, "https://example.test/"), (error: any) => error.code === "HOMEPAGE_NOT_ARTICLE");
+});
+
+test("retains paywall detection for an individual article URL", () => {
+  const article = "<html><body><article><h1>Members only</h1><p>Subscribe to continue reading this individual report.</p></article></body></html>";
+  assert.throws(() => extractArticleDocument(article, "https://example.test/news/report"), (error: any) => error.code === "PAYWALL_OR_CONSENT");
+});
+
 test("rejects paywalls, consent walls, malformed and insufficient pages", () => {
   assert.throws(() => extractArticleDocument("<html><body><p>Subscribe to continue reading</p></body></html>", "https://example.test/news/a"), (error: any) => error.code === "PAYWALL_OR_CONSENT");
   assert.throws(() => extractArticleDocument("<article><p>Short</p></article>", "https://example.test/news/a"), (error: any) => error.code === "INSUFFICIENT_ARTICLE_CONTENT" || error.code === "ARTICLE_EXTRACTION_FAILED");

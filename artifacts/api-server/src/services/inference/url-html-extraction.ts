@@ -14,12 +14,12 @@ export function extractArticleDocument(body: string, sourceUrl?: string): Articl
   if (!body || body.trim().length < 50) throw new ArticleExtractionError("ARTICLE_EXTRACTION_FAILED", "The page did not contain readable HTML.");
   const $ = load(body); const title = metadata($, "meta[property='og:title']") ?? metadata($, "h1") ?? metadata($, "title"); removeNonContent($);
   const rawText = cleanText($("body").text());
+  if (pathnameLooksLikeHomepage(sourceUrl)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
   if (REJECTION_PATTERNS.some((pattern) => pattern.test(rawText))) throw new ArticleExtractionError("PAYWALL_OR_CONSENT", "This page requires sign-in, consent, or a subscription before its article can be read.");
   const best = $("article, [itemprop='articleBody'], main, [role='main']").toArray().map((element) => ({ element, score: candidateScore($, element) })).sort((a, b) => b.score - a.score)[0]?.element;
   const paragraphs = best ? $(best).find("p").toArray().map((p) => cleanText($(p).text())).filter((text) => text.length >= 25) : [];
   const text = paragraphs.length ? paragraphs.join("\n\n") : cleanText(best ? $(best).text() : "");
   const links = $("a").length; const headings = $("h1, h2, h3").length;
-  if (pathnameLooksLikeHomepage(sourceUrl)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
   if (links > 20 && headings >= 4 && paragraphs.length < 5) throw new ArticleExtractionError("SECTION_LISTING_NOT_ARTICLE", "This page appears to be a section or story listing. Open an individual article before analyzing it.");
   if (!best || text.length < 300 || paragraphs.length < 2) throw new ArticleExtractionError("INSUFFICIENT_ARTICLE_CONTENT", "The page did not contain enough readable article content to analyze.");
   return { text: text.slice(0, MAX_TEXT_CHARS), title, publisher: metadata($, "meta[property='og:site_name']") ?? metadata($, "meta[name='application-name']"), author: metadata($, "meta[name='author']") ?? metadata($, "[rel='author']"), publishedAt: metadata($, "meta[property='article:published_time']") ?? metadata($, "time[datetime]"), canonicalUrl: metadata($, "link[rel='canonical']"), contentType: "article", paragraphCount: paragraphs.length };

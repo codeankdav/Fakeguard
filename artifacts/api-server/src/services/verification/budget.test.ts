@@ -7,7 +7,9 @@ process.env.TRUSTSHIELD_REDIS_NAMESPACE = "test-v11";
 test("Upstash budget reserves atomically across concurrent instances and rejects exhaustion", async () => {
   const originalFetch = globalThis.fetch;
   let reservations = 0;
-  globalThis.fetch = async () => {
+  let payload: any;
+  globalThis.fetch = async (_input, init) => {
+    payload = JSON.parse(String(init?.body));
     reservations += 1;
     return new Response(JSON.stringify([{ result: reservations <= 2 ? 1 : 0 }]), { status: 200 });
   };
@@ -21,6 +23,7 @@ test("Upstash budget reserves atomically across concurrent instances and rejects
     ]);
     assert.deepEqual(results, [true, true, false]);
     assert.equal(reservations, 3);
+    assert.deepEqual(payload[0].slice(-7), ["1", "10", "2", "250000", "8", "12000", "90000"]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
