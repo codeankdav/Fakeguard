@@ -10,7 +10,7 @@ const { Pool } = pg;
 if (!process.env.DATABASE_URL) {
   const possiblePaths = [
     path.resolve(process.cwd(), ".env"),
-    path.resolve(fileURLToPath(import.meta.url), "../../../.env"),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../.env"),
   ];
   for (const envPath of possiblePaths) {
     try {
@@ -28,7 +28,7 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const pool = new Pool({ connectionString: process.env.DATABASE_URL, options: "-c timezone=UTC" });
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";

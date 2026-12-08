@@ -8,14 +8,14 @@
     "./schema": "./src/schema/index.ts"
   },
   "scripts": {
-    "push": "drizzle-kit push --config ./drizzle.config.ts",
-    "push-force": "drizzle-kit push --force --config ./drizzle.config.ts"
+    "preflight:v1": "node ./migrate.mjs --preflight",
+    "migrate:v1": "node ./migrate.mjs --apply"
   },
   "dependencies": {
-    "drizzle-orm": "catalog:",
-    "drizzle-zod": "^0.7.0",
+    "drizzle-orm": "^0.45.4",
+    "drizzle-zod": "^0.8.3",
     "pg": "^8.13.1",
-    "zod": "catalog:"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/node": "catalog:",

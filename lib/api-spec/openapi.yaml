@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Api
   version: 0.1.0
-  description: FakeGuard API specification
+  description: TrustShield V1 text and URL API. Authentication uses Clerk; media and queued analysis are disabled.
 servers:
   - url: /api
     description: Base API path
@@ -11,8 +11,8 @@ tags:
     description: Health operations
   - name: articles
     description: Article analysis operations
-  - name: stats
-    description: Analytics and stats operations
+  - name: admin
+    description: Restricted aggregate administration operations
 paths:
   /healthz:
     get:
@@ -27,6 +27,142 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /readyz:
+    get:
+      operationId: readinessCheck
+      tags: [health]
+      summary: Check database and production configuration readiness
+      responses:
+        "200": { description: Ready }
+        "503": { description: Not ready }
+
+  /me:
+    get:
+      operationId: getCurrentUserRole
+      tags: [admin]
+      summary: Return the authenticated user role and permissions
+      security:
+        - ClerkSession: []
+      responses:
+        "200": { description: Current user role }
+        "401": { description: Authentication required }
+
+  /admin/overview:
+    get:
+      operationId: getAdminOverview
+      tags: [admin]
+      summary: Return V1 aggregate metrics without article content
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Database-backed counts and enabled capability boundaries; no submitted content or authenticity aggregates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOverview"
+        "401": { description: Authentication required }
+        "403": { description: Administrator permission required }
+
+  /admin/activity:
+    get:
+      operationId: getAdminActivity
+      tags: [admin]
+      summary: Return daily investigation counts for a date range
+      security:
+        - ClerkSession: []
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Daily aggregate text and URL investigation counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminActivity"
+        "400": { description: Invalid date range }
+        "401": { description: Authentication required }
+        "403": { description: Administrator permission required }
+
+  /admin/users:
+    get:
+      operationId: getAdminUsers
+      tags: [admin]
+      summary: Return a paged directory with pseudonymous references and server-resolved roles
+      security:
+        - ClerkSession: []
+      parameters:
+        - { name: search, in: query, required: false, schema: { type: string, maxLength: 32 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Directory page; raw Clerk IDs and emails are not returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUsers"
+        "400": { description: Invalid pagination }
+        "401": { description: Authentication required }
+        "403": { description: Administrator permission required }
+
+  /admin/system-health:
+    get:
+      operationId: getAdminSystemHealth
+      tags: [admin]
+      summary: Return database and bounded provider probes, telemetry availability, and V1 capabilities
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Sanitized read-only service status and platform configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSystemHealth"
+        "401": { description: Authentication required }
+        "403": { description: Administrator permission required }
+
+  /admin/audit-logs:
+    get:
+      operationId: getAdminAuditLogs
+      tags: [admin]
+      summary: Return restricted administrative audit records
+      security:
+        - ClerkSession: []
+      parameters:
+        - { name: search, in: query, required: false, schema: { type: string, maxLength: 80 } }
+        - { name: outcome, in: query, required: false, schema: { type: string, enum: [success, denied, failed] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Searchable audit page without raw actor identifiers, target IDs, or metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAuditLogs"
+        "400": { description: Invalid pagination or filter }
+        "401": { description: Authentication required }
+        "403": { description: Administrator permission required }
+
+  /uploads:
+    post:
+      operationId: disabledMediaUploads
+      tags: [health]
+      summary: Media upload capability is disabled in V1
+      responses:
+        "410": { description: Capability disabled }
+
+  /analyses:
+    post:
+      operationId: disabledQueuedAnalyses
+      tags: [health]
+      summary: Queued and multimodal analysis is disabled in V1
+      responses:
+        "410": { description: Capability disabled }
 
   /articles:
     get:
@@ -64,7 +200,7 @@ paths:
     post:
       operationId: analyzeArticle
       tags: [articles]
-      summary: Submit article for AI-powered fake news analysis
+      summary: Submit text or a URL for an unverified language-model assessment
       requestBody:
         required: true
         content:
@@ -133,7 +269,7 @@ paths:
     post:
       operationId: shareArticle
       tags: [articles]
-      summary: Generate a shareable link token for an article analysis
+      summary: "Disabled in V1: public report sharing is unavailable"
       parameters:
         - name: id
           in: path
@@ -141,24 +277,18 @@ paths:
           schema:
             type: integer
       responses:
-        "200":
-          description: Share token and URL
+        "410":
+          description: Public report sharing is disabled
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ShareResult"
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
+                $ref: "#/components/schemas/CapabilityDisabled"
 
   /articles/shared/{shareToken}:
     get:
       operationId: getSharedArticle
       tags: [articles]
-      summary: Get a publicly shared article analysis by share token
+      summary: "Disabled in V1: public report sharing is unavailable"
       parameters:
         - name: shareToken
           in: path
@@ -166,56 +296,109 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: Shared article analysis
+        "410":
+          description: Public report sharing is disabled
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Article"
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-
-  /stats/overview:
-    get:
-      operationId: getStatsOverview
-      tags: [stats]
-      summary: Get platform-wide analysis stats overview
-      responses:
-        "200":
-          description: Stats overview
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StatsOverview"
-
-  /stats/recent:
-    get:
-      operationId: getRecentAnalyses
-      tags: [stats]
-      summary: Get recent analyses feed (public)
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 10
-      responses:
-        "200":
-          description: Recent analyses
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ArticleSummary"
+                $ref: "#/components/schemas/CapabilityDisabled"
 
 components:
+  securitySchemes:
+    ClerkSession:
+      type: http
+      scheme: bearer
   schemas:
+    AdminOverview:
+      type: object
+      properties:
+        totalInvestigations: { type: integer }
+        usersWithInvestigations: { type: integer }
+        latestInvestigationAt: { type: [string, "null"], format: date-time }
+        textInvestigations: { type: integer }
+        urlInvestigations: { type: integer }
+        capabilities:
+          type: object
+          additionalProperties: { type: string, enum: [enabled, disabled] }
+      required: [totalInvestigations, usersWithInvestigations, latestInvestigationAt, textInvestigations, urlInvestigations, capabilities]
+
+    AdminActivity:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              day: { type: string, format: date }
+              investigations: { type: integer }
+              textInvestigations: { type: integer }
+              urlInvestigations: { type: integer }
+            required: [day, investigations, textInvestigations, urlInvestigations]
+      required: [from, to, items]
+
+    AdminUsers:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              userRef: { type: string }
+              role: { type: string, enum: [admin, user, unavailable] }
+              investigations: { type: integer }
+              lastSeen: { type: string, format: date-time }
+            required: [userRef, role, investigations, lastSeen]
+        limit: { type: integer }
+        offset: { type: integer }
+        total: { type: integer }
+        capped: { type: boolean }
+      required: [items, limit, offset, total, capped]
+
+    AdminSystemHealth:
+      type: object
+      properties:
+        api: { type: string, enum: [healthy] }
+        neon: { type: string, enum: [healthy, unavailable] }
+        clerk: { type: string, enum: [healthy, unavailable, not_configured] }
+        groq: { type: string, enum: [healthy, unavailable, not_configured] }
+        model: { type: [string, "null"] }
+        redis: { type: string, enum: [healthy, unavailable, not_configured] }
+        requestLatency: { type: string, enum: [available_in_platform_logs] }
+        inferenceMetrics: { type: string, enum: [available_in_platform_logs] }
+        failureTelemetry: { type: string, enum: [available_in_platform_logs] }
+        rateLimitUsage: { type: string, enum: [available_in_platform_logs] }
+        resourceUsage: { type: string, enum: [unavailable] }
+        text: { type: string, enum: [enabled] }
+        url: { type: string, enum: [enabled] }
+        image: { type: string, enum: [disabled] }
+        audio: { type: string, enum: [disabled] }
+        video: { type: string, enum: [disabled] }
+      required: [api, neon, clerk, groq, model, redis, requestLatency, inferenceMetrics, failureTelemetry, rateLimitUsage, resourceUsage, text, url, image, audio, video]
+
+    AdminAuditLogs:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              actorRef: { type: string }
+              action: { type: string }
+              targetType: { type: [string, "null"] }
+              outcome: { type: string, enum: [success, denied, failed] }
+              createdAt: { type: string, format: date-time }
+            required: [actorRef, action, targetType, outcome, createdAt]
+        limit: { type: integer }
+        offset: { type: integer }
+        total: { type: [integer, "null"] }
+        capped: { type: boolean }
+      required: [items, limit, offset, total, capped]
+
     HealthStatus:
       type: object
       properties:
@@ -275,62 +458,42 @@ components:
         - analyzedAt
         - createdAt
 
-    ArticleSummary:
-      type: object
-      properties:
-        id:
-          type: integer
-        title:
-          type: ["string", "null"]
-        url:
-          type: ["string", "null"]
-        verdict:
-          type: string
-          enum: [fake, real, uncertain]
-        confidenceScore:
-          type: number
-        analyzedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - verdict
-        - confidenceScore
-        - analyzedAt
-
     ArticleInput:
       type: object
+      oneOf:
+        - type: object
+          required: [url]
+          properties:
+            url:
+              type: string
+              format: uri
+              maxLength: 2048
+            title:
+              type: string
+              maxLength: 300
+          additionalProperties: false
+        - type: object
+          required: [content]
+          properties:
+            content:
+              type: string
+              maxLength: 12000
+            title:
+              type: string
+              maxLength: 300
+          additionalProperties: false
       properties:
         url:
           type: string
+          format: uri
+          maxLength: 2048
         content:
           type: string
+          maxLength: 12000
         title:
           type: string
+          maxLength: 300
       required: []
-
-    StatsOverview:
-      type: object
-      properties:
-        totalAnalyzed:
-          type: integer
-        fakeCount:
-          type: integer
-        realCount:
-          type: integer
-        uncertainCount:
-          type: integer
-        avgConfidenceScore:
-          type: number
-        analyzedToday:
-          type: integer
-      required:
-        - totalAnalyzed
-        - fakeCount
-        - realCount
-        - uncertainCount
-        - avgConfidenceScore
-        - analyzedToday
 
     ShareResult:
       type: object
@@ -350,3 +513,13 @@ components:
           type: string
       required:
         - error
+
+    CapabilityDisabled:
+      type: object
+      properties:
+        code:
+          type: string
+          enum: [CAPABILITY_DISABLED]
+        message:
+          type: string
+      required: [code, message]

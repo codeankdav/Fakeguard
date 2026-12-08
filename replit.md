@@ -8,7 +8,9 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
+- `pnpm db:v1:preflight` — read-only V1 database identity/schema check
+- `pnpm db:v1:migrate` — explicitly apply guarded V1 SQL migrations after review
+- `node --env-file=.env ./node_modules/vite/bin/vite.js --config ./artifacts/fakeguard/vite.config.ts --host 0.0.0.0` — run Vite with root environment loaded
 - Required env: `DATABASE_URL` — Postgres connection string
 
 ## Stack

@@ -1,178 +1,46 @@
-import { useState } from "react";
 import { Link } from "wouter";
-import { useListArticles, useDeleteArticle, getListArticlesQueryKey } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
-import { Trash2, ExternalLink, Search, FileText, Shield } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import { useAuth } from "@clerk/react";
+import { useDeleteArticle, useListArticles } from "@workspace/api-client-react";
+import { ArrowRight, FileSearch, Plus, Search, FileText, Link2, Activity, ShieldCheck, Clock3 } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { AnimatedValue } from "@/components/cinematic/motion-primitives";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { VerdictBadge } from "@/components/verdict-badge";
-import { ConfidenceGauge } from "@/components/confidence-gauge";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 
 export default function Dashboard() {
-  const queryClient = useQueryClient();
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const reduce = useReducedMotion();
+  const [search, setSearch] = useState("");
+  const [verdictFilter, setVerdictFilter] = useState<"all" | "fake" | "real" | "uncertain">("all");
   const { toast } = useToast();
-  const [searchTerm, setSearchTerm] = useState("");
-
-  const { data: articles, isLoading } = useListArticles(
-    {}, 
-    { query: { queryKey: getListArticlesQueryKey({}) } }
-  );
-
-  const deleteMutation = useDeleteArticle({
-    mutation: {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListArticlesQueryKey({}) });
-        toast({ title: "Article deleted", description: "The analysis record has been removed." });
-      },
-      onError: () => {
-        toast({ title: "Error", description: "Failed to delete article.", variant: "destructive" });
-      }
-    }
-  });
-
-  const filteredArticles = articles?.filter(a => 
-    (a.title?.toLowerCase().includes(searchTerm.toLowerCase()) || '') || 
-    (a.url?.toLowerCase().includes(searchTerm.toLowerCase()) || '')
-  ) || [];
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-          <p className="text-muted-foreground mt-1">Your analysis history and records.</p>
-        </div>
-        <Link href="/analyze">
-          <Button className="gap-2">
-            <Search className="h-4 w-4" />
-            New Analysis
-          </Button>
-        </Link>
-      </div>
-
-      <div className="flex items-center gap-2 max-w-sm">
-        <Search className="h-4 w-4 text-muted-foreground absolute ml-3" />
-        <Input 
-          placeholder="Search history..." 
-          className="pl-9"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-      </div>
-
-      {isLoading ? (
-        <div className="space-y-4">
-          {[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}
-        </div>
-      ) : filteredArticles.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4">
-          {filteredArticles.map((article) => (
-            <Card key={article.id} className="overflow-hidden transition-all hover:border-primary/40 group">
-              <CardContent className="p-0">
-                <div className="flex flex-col md:flex-row gap-4 p-5">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <h3 className="font-semibold text-lg line-clamp-1" title={article.title || "Untitled"}>
-                        {article.title || "Untitled Article"}
-                      </h3>
-                      <VerdictBadge verdict={article.verdict} className="md:hidden" />
-                    </div>
-                    
-                    {article.url ? (
-                      <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-3">
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <a href={article.url} target="_blank" rel="noopener noreferrer" className="hover:text-primary truncate">
-                          {article.url}
-                        </a>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-3">
-                        <FileText className="h-3.5 w-3.5" />
-                        <span className="truncate">Direct text input</span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground font-mono">
-                      <span>ID: {article.id}</span>
-                      <span>•</span>
-                      <span>{format(new Date(article.analyzedAt), "MMM d, yyyy HH:mm")}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-4 md:w-48 md:border-l pl-0 md:pl-4 pt-4 md:pt-0 border-t md:border-t-0 border-border">
-                    <div className="hidden md:block w-full text-right mb-2">
-                      <VerdictBadge verdict={article.verdict} />
-                    </div>
-                    
-                    <ConfidenceGauge score={article.confidenceScore} size="sm" className="w-32 md:w-full mb-0 md:mb-2" />
-                    
-                    <div className="flex items-center gap-2 md:w-full md:justify-end">
-                      <Link href={`/articles/${article.id}`}>
-                        <Button variant="secondary" size="sm" className="w-full md:w-auto">
-                          View
-                        </Button>
-                      </Link>
-                      
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive shrink-0">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Delete analysis record?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This action cannot be undone. This will permanently delete the analysis record for "{article.title || "this article"}".
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction 
-                              onClick={() => deleteMutation.mutate({ id: article.id })}
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <div className="text-center py-20 border rounded-xl bg-card/50">
-          <Shield className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-          <h3 className="text-lg font-medium mb-2">No records found</h3>
-          <p className="text-muted-foreground max-w-sm mx-auto mb-6">
-            {searchTerm ? "No articles match your search." : "You haven't analyzed any articles yet."}
-          </p>
-          {!searchTerm && (
-            <Link href="/analyze">
-              <Button>Start Analysis</Button>
-            </Link>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  const query = useListArticles({ limit: 50, offset: 0 }, { query: { enabled: Boolean(isLoaded && isSignedIn), queryKey: ["v1-articles", userId ?? "guest"] } });
+  const remove = useDeleteArticle({ mutation: { onSuccess: () => { void query.refetch(); toast({ title: "Investigation deleted" }); }, onError: () => toast({ title: "Delete failed", description: "The record could not be deleted.", variant: "destructive" }) } });
+  const recentRecords = query.data ?? [];
+  const summary = [
+    { label: "Recent records loaded", value: recentRecords.length, detail: "Latest records returned by history", icon: Activity },
+    { label: "URL sources", value: recentRecords.filter((item) => Boolean(item.url)).length, detail: "Within the loaded history", icon: Link2 },
+    { label: "Text submissions", value: recentRecords.filter((item) => !item.url).length, detail: "Within the loaded history", icon: FileText },
+  ];
+  const items = recentRecords.filter((item) => `${item.title ?? ""} ${item.url ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (verdictFilter === "all" || item.verdict === verdictFilter));
+  const urlCount = recentRecords.filter((item) => Boolean(item.url)).length;
+  const textCount = recentRecords.length - urlCount;
+  const verdictCounts = ["fake", "real", "uncertain"].map((verdict) => ({ verdict, count: recentRecords.filter((item) => item.verdict === verdict).length }));
+  const donutTotal = recentRecords.length;
+  const urlArc = donutTotal ? urlCount / donutTotal * 100 : 0;
+  return <div className="dashboard-experience">
+    <section className="dashboard-hero"><div><p className="ts-kicker flex items-center gap-2"><ShieldCheck className="h-3.5 w-3.5"/> PRIVATE INTELLIGENCE WORKSPACE</p><h1 className="font-display mt-4 text-4xl font-medium tracking-[-.055em] text-white sm:text-5xl">Your investigations<span className="text-cyan-200">.</span></h1><p className="mt-3 max-w-xl text-sm leading-6 text-slate-400">Review the text and URL assessments you submitted. Each model output is uncalibrated and may be wrong.</p><Link href="/analyze"><Button className="dashboard-cta mt-6">New investigation<Plus className="ml-2 h-4 w-4" /></Button></Link></div><div className="dashboard-hero-art" aria-hidden="true"><span/><span/><span/><ShieldCheck/></div></section>
+    <section aria-label="Recent history summary" className="dashboard-bento-grid">{summary.map(({ label, value, detail, icon: Icon }, index) => <motion.article key={label} initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduce ? 0 : .3, delay: reduce ? 0 : index * .07 }} className={`dashboard-stat dashboard-stat-${index + 1}`}><div className="flex items-center justify-between gap-3"><p className="text-xs text-slate-400">{label}</p><Icon className="h-4 w-4 text-cyan-200/85" aria-hidden="true" /></div><motion.p key={value} initial={reduce ? false : { opacity: .5, y: 5 }} animate={{ opacity: 1, y: 0 }} className="font-display mt-5 text-4xl font-medium tabular-nums text-white">{query.isLoading || !isLoaded || query.isError ? "—" : <AnimatedValue value={value}/>}</motion.p><p className="mt-1 text-[10px] text-slate-500">{query.isError ? "History unavailable" : detail}</p></motion.article>)}</section>
+    <section className="dashboard-insights" aria-label="Loaded history analytics">
+      <article className="dashboard-insight dashboard-record-mix"><div className="dashboard-insight-heading"><div><p className="ts-kicker">Loaded history</p><h2>Record mix</h2></div><span>UP TO 50 RECORDS</span></div><div className="dashboard-mix-body"><div className="dashboard-mix-donut" role="img" aria-label={`Loaded history: ${textCount} text records and ${urlCount} URL records`}><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="39"/><circle cx="50" cy="50" r="39" pathLength="100" strokeDasharray={`${urlArc} ${100-urlArc}`} /></svg><span><b>{query.isLoading || !isLoaded ? "—" : query.isError ? "—" : donutTotal}</b><small>loaded</small></span></div><div className="dashboard-mix-legend"><p><i className="mix-text"/>Text submissions<b>{query.isLoading || query.isError ? "—" : textCount}</b></p><p><i className="mix-url"/>URL sources<b>{query.isLoading || query.isError ? "—" : urlCount}</b></p></div></div><p className="dashboard-data-note">Counts reflect records loaded in this view, not account-wide totals.</p></article>
+      <article className="dashboard-insight dashboard-assessment-mix"><div className="dashboard-insight-heading"><div><p className="ts-kicker">Model assessments</p><h2>Distribution</h2></div><span>LOADED RECORDS</span></div><div className="dashboard-verdicts">{verdictCounts.map(({ verdict, count }) => <button type="button" key={verdict} aria-pressed={verdictFilter === verdict} onClick={() => setVerdictFilter(verdictFilter === verdict ? "all" : verdict as typeof verdictFilter)}><span><i className={`verdict-${verdict}`}/>{verdict === "fake" ? "Concerning" : verdict === "real" ? "Supporting" : "Uncertain"}</span><b>{query.isLoading || query.isError ? "—" : count}</b><span className="dashboard-verdict-track"><i className={`verdict-${verdict}`} style={{ width: `${donutTotal ? count / donutTotal * 100 : 0}%` }}/></span></button>)}</div><p className="dashboard-data-note">These are model labels stored with loaded reports, not verified facts.</p></article>
+      <article className="dashboard-insight dashboard-activity"><div className="dashboard-insight-heading"><div><p className="ts-kicker">Recent activity</p><h2>Latest records</h2></div><Clock3 className="h-4 w-4 text-violet-200"/></div>{query.isLoading || !isLoaded ? <p className="dashboard-activity-empty">Loading saved records…</p> : query.isError ? <p className="dashboard-activity-empty" role="alert">Activity is unavailable.</p> : recentRecords.length ? <ol>{recentRecords.slice(0,4).map((item) => <li key={item.id}><i className={`verdict-${item.verdict}`}/><span><b>{item.title || (item.url ? "URL investigation" : "Text investigation")}</b><small>{item.url ? "URL source" : "Text submission"} · {new Date(item.analyzedAt).toLocaleString()}</small></span></li>)}</ol> : <p className="dashboard-activity-empty">Your saved investigations will appear here.</p>}</article>
+    </section>
+    <section className="dashboard-history"><div className="dashboard-history-head"><div><p className="ts-kicker">Private history / latest records</p><h2 className="font-display mt-2 text-2xl font-medium text-white">Investigation log</h2></div><div className="dashboard-history-tools"><div className="dashboard-filter" role="group" aria-label="Filter reports by model assessment">{(["all", "fake", "real", "uncertain"] as const).map((filter) => <button key={filter} type="button" aria-pressed={verdictFilter === filter} onClick={() => setVerdictFilter(filter)}>{filter === "all" ? "All" : filter === "fake" ? "Concerning" : filter === "real" ? "Supporting" : "Uncertain"}</button>)}</div><label className="relative"><span className="sr-only">Search reports</span><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or URL" className="pl-9 sm:w-64" /></label></div></div>
+      {query.isLoading || !isLoaded ? <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-20" /></div> : query.isError ? <p role="alert" className="rounded-xl border border-red-300/20 p-4 text-sm text-red-200">History could not be loaded.</p> : items.length ? <ul className="dashboard-record-list">{items.map((item, index) => <motion.li key={item.id} initial={reduce ? false : { opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: reduce ? 0 : .25, delay: reduce ? 0 : Math.min(index * .035, .28) }} className="dashboard-record"><div className="dashboard-record-index font-mono-tech">{String(index + 1).padStart(2, "0")}</div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="border-white/10">Model assessment: {item.verdict === "fake" ? "concerning" : item.verdict === "real" ? "supporting" : "uncertain"}</Badge><span className="font-mono-tech text-[10px] text-slate-500">Uncalibrated</span></div><h3 className="mt-2 truncate text-sm font-medium text-white">{item.title || "Untitled investigation"}</h3><p className="mt-1 truncate text-xs text-slate-500">{item.url || "Submitted text"} · {new Date(item.analyzedAt).toLocaleString()}</p></div><div className="dashboard-record-actions"><Link href={`/articles/${item.id}`}><Button variant="outline" size="sm">Open report<ArrowRight className="ml-2 h-3.5 w-3.5" /></Button></Link><Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => { if (window.confirm("Delete this investigation?")) remove.mutate({ id: item.id }); }}>Delete</Button></div></motion.li>)}</ul> : <div className="rounded-xl border border-dashed border-white/10 p-10 text-center"><FileSearch className="mx-auto h-7 w-7 text-slate-500" /><p className="mt-3 text-sm text-slate-300">No investigations found.</p><p className="mt-1 text-xs text-slate-500">Your text and URL reports will appear here.</p></div>}
+    </section>
+  </div>;
 }

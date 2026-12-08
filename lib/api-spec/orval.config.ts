@@ -49,6 +49,7 @@ export default defineConfig({
     },
     output: {
       workspace: apiZodSrc,
+      packageJson: path.resolve(root, "lib", "api-zod", "package.json"),
       client: "zod",
       target: "generated",
       schemas: { path: "generated/types", type: "typescript" },
@@ -57,6 +58,9 @@ export default defineConfig({
       prettier: true,
       override: {
         zod: {
+          strict: {
+            body: true,
+          },
           coerce: {
             query: ['boolean', 'number', 'string'],
             param: ['boolean', 'number', 'string'],

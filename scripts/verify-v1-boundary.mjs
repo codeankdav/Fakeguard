@@ -1,0 +1,22 @@
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+
+const app = await readFile(new URL("../artifacts/api-server/src/app.ts", import.meta.url), "utf8");
+const routes = await readFile(new URL("../artifacts/api-server/src/routes/index.ts", import.meta.url), "utf8");
+const inferenceTypes = await readFile(new URL("../artifacts/api-server/src/services/inference/types.ts", import.meta.url), "utf8");
+const ui = await readFile(new URL("../artifacts/fakeguard/src/pages/analyze.tsx", import.meta.url), "utf8");
+const articles = await readFile(new URL("../artifacts/api-server/src/routes/articles.ts", import.meta.url), "utf8");
+const admin = await readFile(new URL("../artifacts/api-server/src/routes/admin.ts", import.meta.url), "utf8");
+assert.match(app, /status\(410\)\.json\(\{ code: "CAPABILITY_DISABLED"/);
+assert.match(app, /\["\/api\/analyses", "\/api\/uploads"\]/);
+assert.doesNotMatch(routes, /uploads|analyses|worker|storage/i);
+assert.match(inferenceTypes, /AnalysisModality = "text" \| "url"/);
+assert.match(ui, /\[\[Image, "Image"\], \[Mic, "Audio"\], \[Video, "Video"\]\].*Coming Soon/);
+assert.doesNotMatch(ui, /MediaUploadPanel|useUpload|presign/i);
+assert.match(articles, /router\.get\("\/shared\/:shareToken"[\s\S]*?status\(410\)\.json\(\{ code: "CAPABILITY_DISABLED"/);
+assert.match(articles, /router\.post\("\/:id\/share", requireAuth[\s\S]*?status\(410\)\.json\(\{ code: "CAPABILITY_DISABLED"/);
+assert.doesNotMatch(admin, /articlesTable\.content/);
+assert.match(admin, /Math\.min\(100, rawLimit\)/);
+assert.match(admin, /search.*slice\(0, 32\)/);
+assert.match(admin, /\["success", "denied", "failed"\]/);
+process.stdout.write("V1 boundary checks passed: multimodal and public sharing are disabled; admin responses exclude article content and retain bounded pagination, search, and audit filters.\n");

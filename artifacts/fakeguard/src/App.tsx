@@ -15,6 +15,7 @@ import Analyze from "./pages/analyze";
 import Article from "./pages/article";
 import SharedArticle from "./pages/shared-article";
 import NotFound from "./pages/not-found";
+import AdminDashboard from "./pages/admin";
 import { AppLayout } from "./components/layout/app-layout";
 
 const clerkPubKey = publishableKeyFromHost(
@@ -188,6 +189,10 @@ function ArticleRoute() {
   );
 }
 
+function AdminRoute() {
+  return <><Show when="signed-in"><AdminDashboard /></Show><Show when="signed-out"><Redirect to="/sign-in" /></Show></>;
+}
+
 function ClerkProviderWithRoutes() {
   const [, setLocation] = useLocation();
 
@@ -210,6 +215,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/dashboard" component={DashboardRoute} />
           <Route path="/analyze" component={AnalyzeRoute} />
           <Route path="/articles/:id" component={ArticleRoute} />
+          <Route path="/admin" component={AdminRoute} />
           <Route path="/shared/:shareToken" component={SharedArticle} />
           <Route component={NotFound} />
         </Switch>

@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/badge";
-import { ArticleVerdict, ArticleSummaryVerdict } from "@workspace/api-client-react";
+import { ArticleVerdict } from "@workspace/api-client-react";
 
 interface VerdictBadgeProps {
-  verdict: ArticleVerdict | ArticleSummaryVerdict;
+  verdict: ArticleVerdict;
   className?: string;
 }
 

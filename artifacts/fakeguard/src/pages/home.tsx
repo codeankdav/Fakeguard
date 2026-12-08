@@ -1,194 +1,91 @@
-import { useGetStatsOverview, useGetRecentAnalyses, getGetStatsOverviewQueryKey, getGetRecentAnalysesQueryKey } from "@workspace/api-client-react";
-import { ShieldCheck, Activity, CheckCircle, AlertTriangle, HelpCircle, ArrowRight } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { VerdictBadge } from "@/components/verdict-badge";
-import { ConfidenceGauge } from "@/components/confidence-gauge";
-import { Header } from "@/components/layout/header";
+import { useRef, useState } from "react";
 import { Link } from "wouter";
-import { formatDistanceToNow } from "date-fns";
+import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
+import { Activity, ArrowDown, ArrowRight, AudioLines, Check, ChevronRight, CircleDashed, FileSearch, Film, Fingerprint, Globe2, Image as ImageIcon, LockKeyhole, ScanLine, ShieldAlert, ShieldCheck, Sparkles, Waves } from "lucide-react";
+import { Header } from "@/components/layout/header";
+import { Button } from "@/components/ui/button";
+
+type Modality = "text" | "url" | "image" | "audio" | "video";
+const MODALITIES: Array<{ id: Modality; label: string; sub: string; icon: typeof FileSearch; detail: string; trace: string }> = [
+  { id: "text", label: "Text", sub: "Claims & language", icon: FileSearch, detail: "Inspect claims, supporting context, and language signals as separate observations.", trace: "LEGACY ARTICLE ROUTE · STRUCTURED RESPONSE" },
+  { id: "url", label: "Web source", sub: "URL & article", icon: Globe2, detail: "Fetch public pages through guarded retrieval, then inspect extracted article text.", trace: "SAFE FETCH · PUBLIC DESTINATIONS ONLY" },
+  { id: "image", label: "Image", sub: "Coming Soon", icon: ImageIcon, detail: "Image analysis is not enabled in V1.", trace: "COMING SOON · DISABLED IN V1" },
+  { id: "audio", label: "Audio", sub: "Coming Soon", icon: AudioLines, detail: "Audio analysis is not enabled in V1.", trace: "COMING SOON · DISABLED IN V1" },
+  { id: "video", label: "Video", sub: "Coming Soon", icon: Film, detail: "Video analysis is not enabled in V1.", trace: "COMING SOON · DISABLED IN V1" },
+];
+
+const workflow = [
+  { n: "01", title: "Establish the source", text: "Record the submitted material and distinguish user input from fetched or derived content.", icon: Fingerprint },
+  { n: "02", title: "Inspect submitted text", text: "Review the article text or text extracted from a public URL within the stated retrieval limits.", icon: ScanLine },
+  { n: "03", title: "Keep signals separate", text: "Present model outputs with their provenance and limitations; no unsupported score fusion.", icon: Activity },
+  { n: "04", title: "Return an inspectable record", text: "Preserve timestamps, evidence fields, unavailable states, and uncertainty for review.", icon: FileSearch },
+];
 
 export default function Home() {
-  const { data: stats, isLoading: statsLoading } = useGetStatsOverview({
-    query: { queryKey: getGetStatsOverviewQueryKey() }
-  });
-  const normalizedStats = {
-    totalAnalyzed: stats?.totalAnalyzed ?? 0,
-    analyzedToday: stats?.analyzedToday ?? 0,
-    realCount: stats?.realCount ?? 0,
-    fakeCount: stats?.fakeCount ?? 0,
-    uncertainCount: stats?.uncertainCount ?? 0,
-  };
-
-  const { data: recent, isLoading: recentLoading } = useGetRecentAnalyses(
-    { limit: 5 },
-    { query: { queryKey: getGetRecentAnalysesQueryKey({ limit: 5 }) } }
-  );
-  const recentAnalyses = Array.isArray(recent) ? recent : [];
+  const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll();
+  const storyRef = useRef<HTMLElement | null>(null);
+  const { scrollYProgress: storyProgress } = useScroll({ target: storyRef, offset: ["start end", "end start"] });
+  const storyHeight = useTransform(storyProgress, [0, 1], ["0%", "100%"]);
+  const drift = useTransform(scrollYProgress, [0, 0.22], [0, reduce ? 0 : -56]);
+  const fade = useTransform(scrollYProgress, [0, 0.18], [1, 0.18]);
+  const [active, setActive] = useState<Modality>("text");
+  const [reportTab, setReportTab] = useState<"source" | "signals" | "limits">("source");
+  const selected = MODALITIES.find((item) => item.id === active)!;
+  const status = active === "text" || active === "url" ? "Available · V1 workflow" : "Coming Soon · unavailable in V1";
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="min-h-screen overflow-hidden bg-[#05070b] text-slate-100">
       <Header />
-      
-      <main className="flex-1">
-        {/* Hero Section */}
-        <section className="py-20 md:py-32 relative overflow-hidden">
-          <div className="absolute inset-0 bg-grid-white/[0.02] bg-[size:32px_32px]" />
-          <div className="absolute inset-0 bg-gradient-to-b from-background via-background/90 to-background" />
-          
-          <div className="container relative z-10 mx-auto px-4 text-center max-w-4xl">
-            <div className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-secondary text-secondary-foreground mb-6">
-              Precision Credibility Verification
-            </div>
-            <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold tracking-tighter mb-6">
-              Distinguish <span className="text-primary">Fact</span> from Fiction.
-            </h1>
-            <p className="text-xl text-muted-foreground mb-10 max-w-2xl mx-auto">
-              FakeGuard is a professional-grade analytical instrument for journalists, researchers, and truth-seekers to verify the credibility of news articles with AI-powered forensic analysis.
-            </p>
-            <div className="flex flex-col sm:flex-row justify-center gap-4">
-              <Link href="/sign-up">
-                <Button size="lg" className="h-12 px-8 text-base gap-2">
-                  Start Analyzing <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
-              <Link href="/dashboard">
-                <Button size="lg" variant="outline" className="h-12 px-8 text-base">
-                  Go to Dashboard
-                </Button>
-              </Link>
-            </div>
+      <main>
+        <section className="relative isolate flex min-h-[calc(100svh-76px)] items-center overflow-hidden border-b border-white/[0.06] px-4 pb-16 pt-16 sm:px-8 lg:min-h-[800px] lg:px-12">
+          <div className="absolute inset-0 -z-20 bg-[radial-gradient(ellipse_at_73%_46%,rgba(7,72,94,.28),transparent_33%),radial-gradient(ellipse_at_15%_12%,rgba(46,24,87,.16),transparent_35%),linear-gradient(180deg,#080d16,#05070b_82%)]" />
+          <div className="absolute inset-0 -z-10 opacity-[.13] [background-image:linear-gradient(rgba(148,163,184,.12)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,.12)_1px,transparent_1px)] [background-size:88px_88px] [mask-image:linear-gradient(to_bottom,black,transparent_80%)]" />
+          <DataCurrent />
+          <div className="mx-auto grid w-full max-w-[1380px] items-center gap-10 lg:grid-cols-[.92fr_1.08fr] lg:gap-4">
+            <motion.div style={{ y: drift, opacity: fade }} className="relative z-10 max-w-2xl py-10 lg:py-0">
+              <p className="ts-kicker flex items-center gap-2"><span className="h-px w-7 bg-cyan-300/70" />Evidence-led media intelligence</p>
+              <h1 className="font-display mt-7 text-[clamp(3.2rem,8vw,7.4rem)] font-medium leading-[.92] tracking-[-.065em] text-white">
+                <span className="block overflow-hidden"><motion.span initial={reduce ? false : { y: "105%" }} animate={{ y: 0 }} transition={{ duration: reduce ? 0 : .72, ease: [.2,.8,.2,1] }} className="block">Look closer.</motion.span></span>
+                <span className="block overflow-hidden text-slate-400"><motion.span initial={reduce ? false : { y: "105%" }} animate={{ y: 0 }} transition={{ duration: reduce ? 0 : .78, delay: reduce ? 0 : .12, ease: [.2,.8,.2,1] }} className="block">Know what’s</motion.span></span>
+                <span className="block overflow-hidden"><motion.span initial={reduce ? false : { y: "105%" }} animate={{ y: 0 }} transition={{ duration: reduce ? 0 : .84, delay: reduce ? 0 : .22, ease: [.2,.8,.2,1] }} className="block bg-gradient-to-r from-cyan-200 via-white to-violet-200 bg-clip-text text-transparent">in the evidence.</motion.span></span>
+              </h1>
+              <motion.p initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduce ? 0 : .6, delay: reduce ? 0 : .42 }} className="mt-7 max-w-lg text-base leading-7 text-slate-400 sm:text-lg">A careful workspace for examining digital media. Separate observations, model signals, and uncertainty stay visible.</motion.p>
+              <div className="mt-8 flex flex-wrap items-center gap-3"><Link href="/analyze"><Button size="lg" className="h-12 gap-2 rounded-full bg-cyan-300 px-6 text-sm font-semibold text-slate-950 shadow-[0_0_42px_rgba(34,211,238,.18)] hover:bg-cyan-200">Open the workspace <ArrowRight className="h-4 w-4" /></Button></Link><a href="#method" className="ts-focus-ring inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm text-slate-300 transition hover:text-white">How it works <ArrowDown className="h-4 w-4" /></a></div>
+              <div className="mt-12 flex flex-wrap gap-x-7 gap-y-3 border-t border-white/[0.08] pt-5 text-[11px] text-slate-500"><span className="inline-flex items-center gap-2"><LockKeyhole className="h-3.5 w-3.5 text-cyan-300/70" />Private, owner-scoped records</span><span className="inline-flex items-center gap-2"><ShieldAlert className="h-3.5 w-3.5 text-violet-300/70" />Evidence, not a truth oracle</span></div>
+            </motion.div>
+            <div className="relative mx-auto aspect-square w-full max-w-[650px] lg:-mr-8 lg:mt-2"><SignalChamber reduce={Boolean(reduce)} /><div className="absolute bottom-[11%] left-[13%] rounded-full border border-white/10 bg-[#080d16]/80 px-3 py-2 font-mono-tech text-[9px] tracking-[.12em] text-slate-400 backdrop-blur-md"><span className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_10px_#67e8f9]" />SOURCE → SIGNAL → EVIDENCE</div><div className="absolute right-[7%] top-[17%] hidden rounded-xl border border-white/10 bg-[#080d16]/80 p-3 font-mono-tech text-[9px] leading-5 text-slate-500 backdrop-blur-md sm:block">V1 WORKFLOWS<br /><span className="text-cyan-200">text + public URL</span><br />illustrative network</div></div>
           </div>
+          <div className="absolute bottom-5 left-1/2 hidden -translate-x-1/2 items-center gap-2 font-mono-tech text-[9px] uppercase tracking-[.22em] text-slate-600 lg:flex">Scroll to examine <span className="h-px w-8 bg-slate-700" /></div>
         </section>
 
-        {/* Stats Section */}
-        <section className="py-16 bg-muted/30 border-y">
-          <div className="container mx-auto px-4">
-            <div className="mb-10 flex items-center justify-between">
-              <div>
-                <h2 className="text-3xl font-bold tracking-tight">Platform Metrics</h2>
-                <p className="text-muted-foreground mt-2">Real-time aggregate analysis data.</p>
-              </div>
-            </div>
-
-            {statsLoading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-32 w-full" />)}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Total Analyzed</CardTitle>
-                    <Activity className="h-4 w-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold font-mono">{normalizedStats.totalAnalyzed.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      +{normalizedStats.analyzedToday} today
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Real Articles</CardTitle>
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold font-mono text-green-500">{normalizedStats.realCount.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {Math.round((normalizedStats.realCount / Math.max(normalizedStats.totalAnalyzed, 1)) * 100)}% of total
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Fake Articles</CardTitle>
-                    <AlertTriangle className="h-4 w-4 text-destructive" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold font-mono text-destructive">{normalizedStats.fakeCount.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {Math.round((normalizedStats.fakeCount / Math.max(normalizedStats.totalAnalyzed, 1)) * 100)}% of total
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Uncertain</CardTitle>
-                    <HelpCircle className="h-4 w-4 text-amber-500" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold font-mono text-amber-500">{normalizedStats.uncertainCount.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {Math.round((normalizedStats.uncertainCount / Math.max(normalizedStats.totalAnalyzed, 1)) * 100)}% of total
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
+        <section className="relative border-b border-white/[0.06] py-24 sm:py-32" id="capabilities"><div className="mx-auto max-w-[1200px] px-4 sm:px-8">
+          <div className="grid gap-8 lg:grid-cols-[.72fr_1.28fr] lg:items-end"><div><p className="ts-kicker">Current capabilities</p><h2 className="font-display mt-4 max-w-md text-4xl font-medium leading-tight tracking-[-.045em] sm:text-5xl">One investigation.<br /><span className="text-slate-500">Multiple lenses.</span></h2></div><p className="max-w-lg text-sm leading-6 text-slate-400 lg:justify-self-end">Explore the supported text and public URL workflows. Image, audio, and video analysis are Coming Soon and are not submitted by this interface.</p></div>
+          <div className="mt-12 grid gap-3 lg:grid-cols-[.72fr_1.28fr]">
+            <div role="tablist" aria-label="Media modalities" className="grid grid-cols-2 gap-2 sm:grid-cols-5 lg:grid-cols-1">{MODALITIES.map(({ id, label, sub, icon: Icon }) => <button key={id} role="tab" aria-selected={active === id} type="button" onClick={() => setActive(id)} className={`ts-focus-ring group flex min-h-[76px] items-center gap-3 rounded-xl border px-4 text-left transition duration-200 ${active === id ? "border-cyan-200/30 bg-cyan-200/[0.07] shadow-[inset_2px_0_0_#67e8f9]" : "border-white/[0.07] bg-white/[0.015] hover:border-white/20 hover:bg-white/[0.035]"}`}><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${active === id ? "bg-cyan-200/10 text-cyan-200" : "bg-white/[0.04] text-slate-500 group-hover:text-slate-300"}`}><Icon className="h-4 w-4" /></span><span><span className="block text-sm font-medium text-slate-100">{label}</span><span className="mt-1 block text-[10px] text-slate-500">{sub}</span></span><ChevronRight className={`ml-auto hidden h-4 w-4 lg:block ${active === id ? "text-cyan-200" : "text-slate-700"}`} /></button>)}</div>
+            <div role="tabpanel" className="relative min-h-[300px] overflow-hidden rounded-2xl border border-white/[0.08] bg-[radial-gradient(ellipse_at_100%_0%,rgba(6,182,212,.1),transparent_45%),linear-gradient(135deg,#0b1321,#070b12)] p-6 sm:p-9"><div className="absolute right-0 top-0 h-full w-[42%] opacity-45" aria-hidden="true"><svg viewBox="0 0 300 400" className="h-full w-full"><path d="M300 20 C180 80 220 120 80 180 S170 280 0 380" fill="none" stroke="rgba(103,232,249,.35)" strokeWidth="1" /><path d="M300 80 C185 110 245 190 100 220 S140 300 10 400" fill="none" stroke="rgba(167,139,250,.24)" strokeWidth="1" /><circle cx="168" cy="202" r="5" fill="#67e8f9" /></svg></div><div className="relative max-w-xl"><div className="flex flex-wrap items-center gap-2"><span className="ts-kicker">Capability / {active}</span><span className={`rounded-full border px-2.5 py-1 font-mono-tech text-[9px] ${active === "text" || active === "url" ? "border-emerald-300/20 text-emerald-200" : "border-amber-200/20 text-amber-100"}`}>{status}</span></div><h3 className="font-display mt-5 text-3xl font-medium tracking-tight">{selected.label} intelligence</h3><p className="mt-3 text-sm leading-6 text-slate-400">{selected.detail}</p><div className="mt-8 rounded-xl border border-white/[0.08] bg-[#05070b]/55 p-4"><p className="font-mono-tech text-[9px] tracking-[.16em] text-slate-600">{selected.trace}</p><p className="mt-2 text-xs leading-5 text-slate-300">{active === "text" || active === "url" ? "Submit through the existing signed-in text assessment workflow. URL submissions use the guarded public article retrieval path." : "Image, audio, and video submissions are disabled in V1 and will remain Coming Soon."}</p></div></div></div>
           </div>
-        </section>
+        </div></section>
 
-        {/* Recent Analyses Section */}
-        <section className="py-20">
-          <div className="container mx-auto px-4 max-w-5xl">
-            <div className="mb-10 text-center">
-              <h2 className="text-3xl font-bold tracking-tight">Recent Analyses</h2>
-              <p className="text-muted-foreground mt-2">The latest articles processed by FakeGuard.</p>
-            </div>
+        <section ref={storyRef} id="method" className="relative overflow-hidden border-b border-white/[0.06] py-24 sm:py-32"><div className="mx-auto max-w-[1200px] px-4 sm:px-8"><div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end"><div><p className="ts-kicker">Method / four movements</p><h2 className="font-display mt-4 max-w-2xl text-4xl font-medium leading-tight tracking-[-.045em] sm:text-5xl">From raw material<br /><span className="text-slate-500">to inspectable evidence.</span></h2></div><p className="max-w-sm text-sm leading-6 text-slate-400">A deliberate sequence keeps provenance and uncertainty attached to each observation.</p></div>
+          <div className="relative mt-14 grid gap-0 md:grid-cols-4"><div className="absolute left-0 top-0 hidden h-px w-full bg-white/[0.07] md:block" /><motion.div style={{ width: storyHeight }} className="absolute left-0 top-0 hidden h-px bg-gradient-to-r from-cyan-300/80 via-violet-300/60 to-cyan-100/30 shadow-[0_0_12px_rgba(103,232,249,.45)] md:block" />{workflow.map(({ n, title, text, icon: Icon }, index) => <div key={n} className="relative border-l border-white/10 pb-9 pl-6 md:border-l-0 md:border-t md:pb-0 md:pl-0 md:pr-6 md:pt-7"><span className="absolute -left-[5px] top-0 h-2.5 w-2.5 rounded-full border border-cyan-200/60 bg-[#05070b] md:-top-[5px]" /><div className="mb-8 flex items-center justify-between md:pr-4"><span className="font-mono-tech text-xs text-cyan-100/70">{n}</span><Icon className="h-4 w-4 text-slate-600" />{index < workflow.length - 1 && <span className="absolute -bottom-0 left-[-1px] h-9 w-px bg-gradient-to-b from-cyan-200/30 to-transparent md:hidden" />}</div><h3 className="font-display text-lg font-medium text-white">{title}</h3><p className="mt-2 max-w-[250px] text-xs leading-5 text-slate-500">{text}</p></div>)}</div>
+        </div></section>
 
-            {recentLoading ? (
-              <div className="space-y-4">
-                {[1, 2, 3].map(i => <Skeleton key={i} className="h-24 w-full" />)}
-              </div>
-            ) : recentAnalyses.length > 0 ? (
-              <div className="space-y-4">
-                {recentAnalyses.map((article) => (
-                  <Card key={article.id} className="overflow-hidden hover:border-primary/50 transition-colors">
-                    <CardContent className="p-0">
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-5">
-                        <div className="flex-1 min-w-0">
-                          <h3 className="font-semibold text-lg truncate mb-1" title={article.title || "Untitled Article"}>
-                            {article.title || "Untitled Article"}
-                          </h3>
-                          {article.url && (
-                            <a href={article.url} target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground hover:text-primary truncate block mb-2">
-                              {new URL(article.url).hostname}
-                            </a>
-                          )}
-                          <div className="text-xs text-muted-foreground">
-                            {formatDistanceToNow(new Date(article.analyzedAt), { addSuffix: true })}
-                          </div>
-                        </div>
-                        <div className="flex sm:flex-col items-center sm:items-end gap-4 sm:gap-2 w-full sm:w-auto mt-4 sm:mt-0 pt-4 sm:pt-0 border-t sm:border-0 border-border">
-                          <VerdictBadge verdict={article.verdict} />
-                          <ConfidenceGauge score={article.confidenceScore} size="sm" className="w-32" />
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-12 border rounded-lg bg-muted/20">
-                <p className="text-muted-foreground">No recent analyses found.</p>
-              </div>
-            )}
-          </div>
-        </section>
+        <section className="border-b border-white/[0.06] bg-[#080c14] py-24 sm:py-32"><div className="mx-auto max-w-[1200px] px-4 sm:px-8"><div className="grid gap-10 lg:grid-cols-[.78fr_1.22fr] lg:items-center"><div><p className="ts-kicker">Inside a report</p><h2 className="font-display mt-4 text-4xl font-medium tracking-[-.045em] sm:text-5xl">Evidence you<br /><span className="text-slate-500">can inspect.</span></h2><p className="mt-5 max-w-md text-sm leading-6 text-slate-400">Reports organize returned fields for review. This miniature is a labeled interface illustration, not an analysis result.</p><div className="mt-7 flex flex-wrap gap-2" role="tablist" aria-label="Illustrative report sections">{(["source", "signals", "limits"] as const).map((tab) => <button key={tab} role="tab" aria-selected={reportTab === tab} onClick={() => setReportTab(tab)} className={`ts-focus-ring rounded-full border px-4 py-2 text-xs capitalize transition ${reportTab === tab ? "border-cyan-200/30 bg-cyan-200/[0.08] text-cyan-100" : "border-white/10 text-slate-500 hover:text-slate-200"}`}>{tab}</button>)}</div></div>
+            <div className="ts-panel relative overflow-hidden p-5 sm:p-7"><div className="flex items-center justify-between border-b border-white/[0.08] pb-4"><div><span className="font-mono-tech text-[9px] tracking-[.16em] text-slate-600">REPORT VIEW / ILLUSTRATION</span><h3 className="mt-1 font-display text-lg font-medium">{reportTab === "source" ? "Source record" : reportTab === "signals" ? "Signal observations" : "Limitations"}</h3></div><span className="rounded-full border border-violet-200/15 px-2.5 py-1 font-mono-tech text-[9px] text-violet-200/80">DEMO · NO ANALYSIS</span></div>
+              {reportTab === "source" ? <div className="grid gap-5 pt-5 sm:grid-cols-[.8fr_1.2fr]"><div className="flex min-h-[190px] flex-col justify-between rounded-xl border border-white/[0.07] bg-[#080d16] p-4"><span className="font-mono-tech text-[9px] text-slate-600">SOURCE MATERIAL</span><div><div className="mb-3 h-1 w-12 rounded-full bg-cyan-200/50" /><div className="space-y-2"><div className="h-2 w-full rounded bg-white/[0.07]" /><div className="h-2 w-[82%] rounded bg-white/[0.06]" /><div className="h-2 w-[92%] rounded bg-white/[0.06]" /></div></div><span className="font-mono-tech text-[9px] text-slate-500">Illustrative layout · no source loaded</span></div><div className="space-y-3"><EvidenceLine name="Claim text" value="Submitted content, when returned" /><EvidenceLine name="Source URL" value="Shown only when returned" /><EvidenceLine name="Ownership" value="Private to the signed-in account" /></div></div> : reportTab === "signals" ? <div className="space-y-4 pt-6"><div className="rounded-xl border border-white/[0.06] bg-[#080d16] p-5"><p className="font-mono-tech text-[9px] tracking-[.14em] text-slate-500">NO INVESTIGATION LOADED</p><p className="mt-3 text-sm leading-6 text-slate-300">Signal observations appear only when returned in an authorized report. This interface preview contains no sample analysis or timeline.</p></div><p className="rounded-lg border border-white/[0.06] bg-black/20 p-3 text-xs leading-5 text-slate-400">The report preserves available model fields and keeps missing output explicit.</p></div> : <div className="space-y-3 pt-6"><EvidenceLine name="Calibration" value="No calibration metadata is assumed" /><EvidenceLine name="Model provenance" value="Shown only when returned" /><EvidenceLine name="Verdict status" value="Not a definitive authenticity determination" /></div>}
+            </div></div></div></section>
+
+        <section className="border-b border-white/[0.06] py-24 sm:py-28"><div className="mx-auto grid max-w-[1200px] gap-8 px-4 sm:px-8 lg:grid-cols-[1fr_.8fr]"><div><p className="ts-kicker">Honest by design</p><h2 className="font-display mt-4 max-w-xl text-4xl font-medium leading-tight tracking-[-.045em] sm:text-5xl">A signal is a signal.<br /><span className="text-slate-500">Context still matters.</span></h2><p className="mt-5 max-w-xl text-sm leading-6 text-slate-400">Experimental classifiers can be wrong. Raw model scores are not calibrated probabilities. TrustShield keeps unsupported conclusions and unavailable evidence visible instead of filling gaps with certainty.</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1"><TrustPrinciple icon={CircleDashed} title="No score blending" text="Independent signals stay independent." /><TrustPrinciple icon={Waves} title="Uncertainty is visible" text="Inconclusive and missing states are first-class." /><TrustPrinciple icon={LockKeyhole} title="Private by default" text="Analysis history is scoped to its owner." /></div></div></section>
+
+        <section className="relative overflow-hidden px-4 py-24 sm:px-8 sm:py-32"><div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,rgba(6,182,212,.19),transparent_58%)]" /><div className="relative mx-auto max-w-[1000px] rounded-[2rem] border border-cyan-100/15 bg-[linear-gradient(125deg,rgba(11,21,35,.96),rgba(8,12,23,.96))] px-6 py-12 text-center shadow-[0_0_80px_rgba(6,182,212,.08)] sm:px-12 sm:py-16"><Sparkles className="mx-auto h-5 w-5 text-cyan-200" /><p className="ts-kicker mt-4">Begin with what you have</p><h2 className="font-display mx-auto mt-4 max-w-3xl text-4xl font-medium tracking-[-.05em] text-white sm:text-6xl">Examine the evidence.<br /><span className="text-slate-500">Keep your judgment.</span></h2><p className="mx-auto mt-5 max-w-lg text-sm leading-6 text-slate-400">Open a private workspace to submit text or a public URL. Image, audio, and video are Coming Soon.</p><Link href="/analyze"><Button size="lg" className="mt-8 h-12 gap-2 rounded-full bg-cyan-300 px-7 font-semibold text-slate-950 hover:bg-cyan-200">Enter TrustShield <ArrowRight className="h-4 w-4" /></Button></Link></div></section>
       </main>
-      
-      <footer className="border-t py-8 bg-card">
-        <div className="container mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-          <div className="flex items-center gap-2 font-bold text-foreground">
-            <ShieldCheck className="h-5 w-5 text-primary" />
-            <span>FakeGuard</span>
-          </div>
-          <p>© {new Date().getFullYear()} FakeGuard. A professional credibility instrument.</p>
-        </div>
-      </footer>
+      <footer className="border-t border-white/[0.07] bg-[#05070b] px-4 py-8 sm:px-8"><div className="mx-auto flex max-w-[1200px] flex-col gap-5 sm:flex-row sm:items-center sm:justify-between"><Link href="/" className="font-display flex items-center gap-2 text-sm font-medium text-slate-200"><ShieldCheck className="h-4 w-4 text-cyan-200" />TrustShield</Link><p className="max-w-lg text-xs leading-5 text-slate-600">Local development experience · experimental models are not calibrated · evidence supports investigation, not certainty.</p><div className="flex gap-5 text-xs text-slate-500"><Link href="/sign-in" className="hover:text-slate-200">Sign in</Link><Link href="/sign-up" className="hover:text-slate-200">Create account</Link></div></div></footer>
     </div>
   );
 }
+
+function DataCurrent() { return <div aria-hidden="true" className="home-aurora pointer-events-none absolute inset-0 -z-10 overflow-hidden"><span /><span /><span /></div>; }
+function SignalChamber({ reduce }: { reduce: boolean }) { return <div className="signal-chamber absolute inset-0 grid place-items-center" aria-hidden="true"><div className="signal-orbit signal-orbit-outer" /><div className="signal-orbit signal-orbit-mid" /><div className="signal-orbit signal-orbit-inner" /><svg className="relative z-10 h-[75%] w-[75%] drop-shadow-[0_0_45px_rgba(34,211,238,.25)]" viewBox="0 0 500 500" fill="none"><defs><linearGradient id="shieldStroke" x1="106" y1="81" x2="394" y2="421" gradientUnits="userSpaceOnUse"><stop stopColor="#d5fbff" /><stop offset=".42" stopColor="#57dceb" /><stop offset="1" stopColor="#8f79ce" /></linearGradient><radialGradient id="shieldFill" cx="0" cy="0" r="1" gradientTransform="matrix(0 185 -154 0 250 240)" gradientUnits="userSpaceOnUse"><stop stopColor="#14445a" stopOpacity=".56" /><stop offset="1" stopColor="#0a1220" stopOpacity=".22" /></radialGradient></defs><path d="M250 61 383 112v106c0 94-55 166-133 220-78-54-133-126-133-220V112L250 61Z" fill="url(#shieldFill)" stroke="url(#shieldStroke)" strokeWidth="2"/><path d="M250 84 360 126v91c0 76-44 136-110 184-66-48-110-108-110-184v-91l110-42Z" stroke="rgba(165,243,252,.24)"/><path d="M188 252c22 2 34 38 56 38 23 0 34-77 70-78" stroke="#8deaf4" strokeWidth="2" strokeLinecap="round"/><circle cx="188" cy="252" r="5" fill="#a5f3fc"/><circle cx="314" cy="212" r="5" fill="#c4b5fd"/><path d="M250 154v53M226 178h48" stroke="rgba(226,232,240,.2)"/><circle cx="250" cy="178" r="22" stroke="rgba(103,232,249,.3)"/></svg><div className="absolute left-[10%] top-[30%] signal-node"><span />SOURCE</div><div className="absolute right-[6%] top-[49%] signal-node signal-node-violet"><span />SIGNAL</div><div className="absolute bottom-[24%] left-[23%] signal-node"><span />CONTEXT</div><div className="absolute right-[25%] top-[20%] font-mono-tech text-[8px] leading-4 tracking-[.16em] text-slate-600">HASH / STRUCTURE<br /><span className="text-cyan-100/50">EVIDENCE PATH</span><br />MODEL / ISOLATED</div>{!reduce && <div className="signal-scan" />}</div>; }
+function EvidenceLine({ name, value }: { name: string; value: string }) { return <div className="flex items-start justify-between gap-4 border-b border-white/[0.06] pb-3"><span className="text-xs text-slate-500">{name}</span><span className="max-w-[58%] text-right text-xs leading-5 text-slate-300">{value}</span></div>; }
+function TrustPrinciple({ icon: Icon, title, text }: { icon: typeof Check; title: string; text: string }) { return <div className="flex gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"><Icon className="mt-0.5 h-4 w-4 shrink-0 text-cyan-200" /><div><p className="text-sm font-medium text-slate-200">{title}</p><p className="mt-1 text-xs text-slate-500">{text}</p></div></div>; }

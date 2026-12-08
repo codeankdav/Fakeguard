@@ -1,44 +1,21 @@
-import { useRoute, useLocation } from "wouter";
-import { useGetArticle, useShareArticle, getGetArticleQueryKey } from "@workspace/api-client-react";
+import { useRoute } from "wouter";
+import { Link } from "wouter";
+import { useAuth } from "@clerk/react";
+import { useGetArticle } from "@workspace/api-client-react";
 import { AnalysisResult } from "@/components/analysis-result";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft } from "lucide-react";
+import { ReportFrame } from "@/components/report/report-frame";
 import { Button } from "@/components/ui/button";
-import { Link } from "wouter";
 
 export default function ArticlePage() {
   const [, params] = useRoute("/articles/:id");
   const articleId = params?.id ? parseInt(params.id, 10) : 0;
-  const { toast } = useToast();
+  const { isLoaded, isSignedIn, userId } = useAuth();
 
   const { data: article, isLoading, isError } = useGetArticle(
     articleId,
-    { query: { enabled: !!articleId, queryKey: getGetArticleQueryKey(articleId) } }
+    { query: { enabled: Boolean(isLoaded && isSignedIn && articleId), queryKey: ["legacy-article-detail", userId ?? "guest", articleId] } }
   );
-
-  const shareMutation = useShareArticle({
-    mutation: {
-      onSuccess: (data) => {
-        navigator.clipboard.writeText(data.shareUrl);
-        toast({
-          title: "Link Copied!",
-          description: "A public share link has been copied to your clipboard.",
-        });
-      },
-      onError: () => {
-        toast({
-          title: "Sharing failed",
-          description: "Could not generate share link.",
-          variant: "destructive"
-        });
-      }
-    }
-  });
-
-  const handleShare = () => {
-    shareMutation.mutate({ id: articleId });
-  };
 
   if (isLoading) {
     return (
@@ -67,18 +44,11 @@ export default function ArticlePage() {
   }
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
-      <Link href="/dashboard">
-        <Button variant="ghost" size="sm" className="gap-2 mb-2 text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Dashboard
-        </Button>
-      </Link>
+    <ReportFrame modality={article.url ? "URL / article" : "Text"} title={article.title || "Article analysis"} analysisId={String(article.id)} createdAt={article.analyzedAt} executionStatus="completed">
       <AnalysisResult 
         article={article} 
-        onShare={handleShare} 
-        isSharing={shareMutation.isPending} 
+        showSubmittedContent
       />
-    </div>
+    </ReportFrame>
   );
 }
