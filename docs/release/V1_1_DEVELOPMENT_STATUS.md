@@ -302,6 +302,16 @@ Phase 8C readiness: safe staging tooling is ready; release execution is owner-ga
 
 Added explicit server-side `TRUSTSHIELD_REDIS_NAMESPACE` validation and namespacing for rate-limit and verification-budget keys. Verification requires a dedicated namespace and fails closed when it is missing or unsafe. Reserved `v1`, `all`, `flush`, prefix-injection, uppercase, whitespace, and destructive-command-like values are rejected. No `FLUSHALL`, `FLUSHDB`, or unscoped cleanup operation exists. Live verification remains disabled by default.
 
+## V1.1 migration identity allowlist
+
+Added explicit `TRUSTSHIELD_MIGRATION_TARGET` selection. `v1` preserves the original pinned Neon identity; `v1_1_preview` selects the reviewed `trustshield-v11-testing` identity (`ep-solitary-shadow-birsxrds.c-5.ap-southeast-1.aws.neon.tech`, `neondb`, `neondb_owner`). Unknown targets are rejected. When `v1_1_preview` is selected, `.env` is not loaded as a fallback and `DATABASE_URL_UNPOOLED` must be explicitly supplied. URL identity, `sslmode=verify-full`, TLS certificate/hostname validation, ledger checksums, transaction boundaries, advisory locks, and schema guards remain enforced.
+
+Migration safety tests now cover both identities and cross-target rejection. No remote preflight or migration was run.
+
+## Final isolated migration result
+
+Owner-reported isolated V1.1 Neon preflight completed successfully: all four migrations applied, nine public tables present, TLS/certificate/hostname validation passed, and no migrations remain pending. This result was supplied by the owner; no remote database was accessed from this worktree. The migration identity allowlist and target safeguards remain covered by local regression tests. Live verification remains disabled.
+
 ## Phase 7B.1 · Isolated infrastructure preflight
 
 Status: configuration-only review; no network calls, database queries, Redis commands, migrations, provider calls, or secret exposure occurred.

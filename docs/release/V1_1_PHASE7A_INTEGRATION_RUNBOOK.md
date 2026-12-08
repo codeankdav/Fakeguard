@@ -12,13 +12,13 @@ This runbook is preparation only. It must use disposable PostgreSQL/Upstash reso
 
 ```sh
 node lib/db/migration-safety.test.mjs
-DATABASE_URL_UNPOOLED='(isolated verify-full URL)' node lib/db/migrate.mjs --preflight
+TRUSTSHIELD_MIGRATION_TARGET=v1_1_preview DATABASE_URL_UNPOOLED='(isolated verify-full direct URL)' node lib/db/migrate.mjs --preflight
 ```
 
 Confirm the JSON identity, TLS flags, empty/known schema, pending migration checksum, and `safeToApply`. Snapshot first. Apply only after review:
 
 ```sh
-DATABASE_URL_UNPOOLED='(isolated verify-full URL)' node lib/db/migrate.mjs --apply
+TRUSTSHIELD_MIGRATION_TARGET=v1_1_preview DATABASE_URL_UNPOOLED='(isolated verify-full direct URL)' node lib/db/migrate.mjs --apply
 ```
 
 Rollback is snapshot restore in the isolated database; do not write rollback SQL against production. Article deletion must be tested for verification-result cascade behavior.

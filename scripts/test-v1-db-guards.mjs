@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { V1_DATABASE_IDENTITY, validateClientTls, validateDatabaseUrl, validateServerIdentity, verifyMigrationLedger } from "../lib/db/migration-guards.mjs";
+import { V1_DATABASE_IDENTITY, V1_1_PREVIEW_DATABASE_IDENTITY, migrationIdentityForTarget, validateClientTls, validateDatabaseUrl, validateServerIdentity, verifyMigrationLedger } from "../lib/db/migration-guards.mjs";
 
 const goodUrl = `postgresql://${V1_DATABASE_IDENTITY.role}:not-a-real-secret@${V1_DATABASE_IDENTITY.hostname}/${V1_DATABASE_IDENTITY.database}?sslmode=verify-full`;
+const previewUrl = `postgresql://${V1_1_PREVIEW_DATABASE_IDENTITY.role}:not-a-real-secret@${V1_1_PREVIEW_DATABASE_IDENTITY.hostname}/${V1_1_PREVIEW_DATABASE_IDENTITY.database}?sslmode=verify-full`;
+
+test("selects both reviewed migration identities explicitly", () => {
+  assert.deepEqual(migrationIdentityForTarget("v1"), V1_DATABASE_IDENTITY);
+  assert.deepEqual(migrationIdentityForTarget("v1_1_preview"), V1_1_PREVIEW_DATABASE_IDENTITY);
+  assert.throws(() => migrationIdentityForTarget("unknown"), /Unknown/);
+  assert.deepEqual(validateDatabaseUrl(previewUrl, V1_1_PREVIEW_DATABASE_IDENTITY), { ...V1_1_PREVIEW_DATABASE_IDENTITY, sslmode: "verify-full" });
+  assert.throws(() => validateDatabaseUrl(goodUrl, V1_1_PREVIEW_DATABASE_IDENTITY), /hostname/);
+});
 
 test("accepts only the pinned V1 Neon hostname, database, and role", () => {
   assert.deepEqual(validateDatabaseUrl(goodUrl), { ...V1_DATABASE_IDENTITY, sslmode: "verify-full" });
