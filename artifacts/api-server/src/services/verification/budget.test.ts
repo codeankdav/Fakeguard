@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { UpstashVerificationBudget } from "./budget.ts";
 
+process.env.TRUSTSHIELD_REDIS_NAMESPACE = "test-v11";
+
 test("Upstash budget reserves atomically across concurrent instances and rejects exhaustion", async () => {
   const originalFetch = globalThis.fetch;
   let reservations = 0;

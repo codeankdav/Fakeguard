@@ -91,6 +91,7 @@ export function inspectVerificationConfiguration(env: NodeJS.ProcessEnv = proces
   if (!env.GROQ_API_KEY?.trim()) missing.push("GROQ_API_KEY");
   if (!env.GOOGLE_FACT_CHECK_API_KEY?.trim() && !(env.TRUSTSHIELD_BRAVE_ENABLED === "true" && env.BRAVE_SEARCH_API_KEY?.trim())) missing.push("GOOGLE_FACT_CHECK_API_KEY or enabled Brave credentials");
   if (enabled && env.VERIFICATION_BUDGET_ATOMIC !== "true") missing.push("VERIFICATION_BUDGET_ATOMIC=true");
+  if (enabled && !env.TRUSTSHIELD_REDIS_NAMESPACE?.trim()) missing.push("TRUSTSHIELD_REDIS_NAMESPACE");
   if (enabled && (!env.UPSTASH_REDIS_REST_URL?.trim() || !env.UPSTASH_REDIS_REST_TOKEN?.trim())) missing.push("UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN");
   if (env.TRUSTSHIELD_BRAVE_ENABLED === "true" && !env.BRAVE_SEARCH_API_KEY?.trim()) warnings.push("Brave is enabled but its credential is missing; only Google can be used.");
   return { enabled, ready: enabled && missing.length === 0, missing, warnings };

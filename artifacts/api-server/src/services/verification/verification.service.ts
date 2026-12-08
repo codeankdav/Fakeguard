@@ -4,6 +4,7 @@ import { extractReadableArticleText } from "../inference/url-html-extraction.ts"
 import type { OpenAICompatibleClient } from "../inference/text-inference.service.ts";
 import type { FactCheckProvider, FactualClaim, EvidenceRecord, SearchProvider, SearchResult, VerificationOptions, VerificationResult, RequestBudget, ClaimAssessment, ClaimAssessmentOutcome, VerificationSummary } from "./types.ts";
 import { cachedPublicEvidence, recordVerificationUsage } from "./operational.ts";
+import { requireRedisNamespaceForVerification } from "../../lib/redis-namespace.ts";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_QUERY_CHARS = 240;
@@ -11,7 +12,7 @@ const MAX_PASSAGE_CHARS = 2_000;
 const ADJUDICATION_TIMEOUT_MS = 8_000;
 
 export function isVerificationEnabled(): boolean { return process.env.TRUSTSHIELD_VERIFICATION_ENABLED === "true"; }
-export function hasAtomicVerificationBudget(): boolean { return process.env.VERIFICATION_BUDGET_ATOMIC === "true" && Boolean(process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim()); }
+export function hasAtomicVerificationBudget(): boolean { if (process.env.VERIFICATION_BUDGET_ATOMIC !== "true" || !process.env.UPSTASH_REDIS_REST_URL?.trim() || !process.env.UPSTASH_REDIS_REST_TOKEN?.trim()) return false; try { requireRedisNamespaceForVerification(); return true; } catch { return false; } }
 
 export function sanitizeSearchQuery(claim: string): string {
   return claim.replace(/https?:\/\/\S+/gi, " ").replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, " ").replace(/\b(?:account|user|customer|order|case|ticket|session|internal)\s*[:#-]?\s*[A-Za-z0-9_-]{3,}\b/gi, " ").replace(/\s+/g, " ").trim().slice(0, MAX_QUERY_CHARS);

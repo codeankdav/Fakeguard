@@ -1,3 +1,5 @@
+import { getRedisNamespace, validateRedisNamespace } from "./redis-namespace.ts";
+
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
@@ -64,6 +66,7 @@ export class UpstashRedisRateLimitStore implements RateLimitStore {
     limit: number,
   ): Promise<RateLimitResult> {
     const ttlSec = Math.max(1, Math.ceil(windowMs / 1000));
+    const namespacedKey = `${validateRedisNamespace(getRedisNamespace())}:${key}`;
     const luaScript =
       'local c = redis.call("INCR", KEYS[1]); local t = redis.call("TTL", KEYS[1]); if c == 1 or t < 0 then redis.call("EXPIRE", KEYS[1], ARGV[1]); t = tonumber(ARGV[1]); end; return {c, t}';
 
@@ -73,7 +76,7 @@ export class UpstashRedisRateLimitStore implements RateLimitStore {
         Authorization: `Bearer ${this.restToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify([["EVAL", luaScript, "1", key, String(ttlSec)]]),
+      body: JSON.stringify([["EVAL", luaScript, "1", namespacedKey, String(ttlSec)]]),
       signal: AbortSignal.timeout(3000),
     });
 

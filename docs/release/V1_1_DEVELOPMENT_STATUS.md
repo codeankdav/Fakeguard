@@ -298,6 +298,10 @@ Verification evidence: prior 50-test suite, typechecks, production builds, V1 bo
 
 Phase 8C readiness: safe staging tooling is ready; release execution is owner-gated on Preview isolation and protection.
 
+## Redis namespace isolation
+
+Added explicit server-side `TRUSTSHIELD_REDIS_NAMESPACE` validation and namespacing for rate-limit and verification-budget keys. Verification requires a dedicated namespace and fails closed when it is missing or unsafe. Reserved `v1`, `all`, `flush`, prefix-injection, uppercase, whitespace, and destructive-command-like values are rejected. No `FLUSHALL`, `FLUSHDB`, or unscoped cleanup operation exists. Live verification remains disabled by default.
+
 ## Phase 7B.1 · Isolated infrastructure preflight
 
 Status: configuration-only review; no network calls, database queries, Redis commands, migrations, provider calls, or secret exposure occurred.
