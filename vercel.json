@@ -3,6 +3,11 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @workspace/fakeguard run build && pnpm --filter @workspace/api-server run build:vercel",
   "outputDirectory": "artifacts/fakeguard/dist/public",
+  "git": {
+    "deploymentEnabled": {
+      "feature/v1.1-verification": false
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
