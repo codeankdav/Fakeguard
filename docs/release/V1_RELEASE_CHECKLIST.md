@@ -53,6 +53,17 @@
 
 ## GitHub release preparation
 
+## V1.1 protected Preview candidate
+
+- [ ] Review `V1_1_RELEASE_CANDIDATE_MANIFEST.txt`; stage only reviewed credential-free paths.
+- [ ] Confirm branch is `feature/v1.1-verification`; never merge or auto-promote this branch to production.
+- [ ] Configure a separate Vercel Preview project/environment with `TRUSTSHIELD_VERIFICATION_ENABLED=false` and `VERIFICATION_BUDGET_ATOMIC=false`.
+- [ ] Run API/frontend typechecks, full regression suite, database guard tests, API bundle, frontend production build, and V1 boundary checks.
+- [ ] Run `corepack pnpm install --frozen-lockfile`; do not regenerate the lockfile if unavailable or inconsistent.
+- [ ] Complete isolated Neon/Upstash preflight, migration 0004 review/application, provider setup, and browser acceptance before enabling verification.
+- [ ] Keep distributed telemetry, cache, retention scheduling, and cost metrics explicitly marked unavailable until shared infrastructure is validated.
+- [ ] Roll back Preview by disabling flags, revoking Preview-only credentials, stopping the deployment, and restoring the isolated database snapshot.
+
 No files are staged. The individually reviewed candidate paths, including intended deletions and both modified Vite configs, are listed in [`scripts/v1-release-files.txt`](../../scripts/v1-release-files.txt). `scripts/stage-v1-release.sh` validates the branch and worktree, stages only those paths, scans staged content, and does not commit or push. Do not run it until the frozen-lockfile check is complete.
 
 The list is one path per line. Review the manifest whenever the candidate changes. It includes the two Vite configuration edits and all generated type changes/deletions as individual paths. Local credentials, private evidence, browser sessions, model weights, media, workers, and build output are excluded by policy and by the staging script's path checks.

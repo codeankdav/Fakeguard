@@ -1,0 +1,28 @@
+# Credential-free V1.1 Preview candidate manifest. Review before staging.
+# Excludes .env*, private records, dist/build output, credentials, and fakeguard-source.
+artifacts/api-server/package.json
+artifacts/api-server/src/lib/safe-fetch.ts
+artifacts/api-server/src/routes/admin.ts
+artifacts/api-server/src/routes/articles.ts
+artifacts/api-server/src/services/inference/
+artifacts/api-server/src/services/verification/
+artifacts/fakeguard/src/components/analysis-result.tsx
+artifacts/fakeguard/src/components/layout/app-layout.tsx
+artifacts/fakeguard/src/index.css
+artifacts/fakeguard/src/pages/admin.tsx
+artifacts/fakeguard/src/pages/analyze.tsx
+artifacts/fakeguard/src/pages/article.tsx
+lib/api-client-react/src/generated/
+lib/api-spec/openapi.yaml
+lib/api-zod/src/generated/
+lib/db/migrate.mjs
+lib/db/migration-guards.mjs
+lib/db/migration-safety.test.mjs
+lib/db/migrations/0004_verification_records.sql
+lib/db/src/schema/
+docs/release/V1_1_DEVELOPMENT_STATUS.md
+docs/release/V1_1_PHASE7A_INTEGRATION_RUNBOOK.md
+docs/release/V1_1_PHASE7A_ISOLATED_ENV.example
+docs/release/V1_1_PHASE7B_PREVIEW_DEPLOYMENT.md
+fixtures/verification/phase7_accuracy_cases.json
+pnpm-lock.yaml
