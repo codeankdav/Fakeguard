@@ -11,6 +11,11 @@ import { useToast } from "@/hooks/use-toast";
 const previews = ([[Image, "Image"], [Mic, "Audio"], [Video, "Video"]] as const).map(([icon, label], index) => ({ icon, label, note: ["Visual provenance", "Voice integrity", "Frame continuity"][index], code: ["IMG / 02", "AUD / 03", "VID / 04"][index], availability: "Coming Soon" }));
 function readableAnalysisError(error: any): string {
   const payload = error?.data ?? error?.response?.data;
+  if (payload?.code === "HOMEPAGE_NOT_ARTICLE") return "This link opens a homepage. Open a specific article and paste its full URL here, or choose Paste text to assess a passage.";
+  if (payload?.code === "HTTP_ERROR") return "The site did not allow TrustShield to retrieve this page. Open the page yourself and use Paste text for the passage you want assessed.";
+  if (payload?.code === "INSUFFICIENT_ARTICLE_CONTENT") return "TrustShield could not find enough readable content on this page. Try a specific article or use Paste text.";
+  if (payload?.code === "UNSUPPORTED_CONTENT_TYPE") return "This link does not return a readable HTML or text page. Open it and use Paste text for the content you want assessed.";
+  if (payload?.code === "PAYWALL_OR_CONSENT") return "This page requires sign-in, consent, or a subscription. Open it yourself and use Paste text for content you are allowed to access.";
   if (payload?.error) return payload.error;
   return "The request could not be completed. Check the URL and try an individual article page.";
 }
@@ -25,11 +30,15 @@ export default function Analyze() {
   const [title, setTitle] = useState("");
   const analyze = useAnalyzeArticle({ mutation: {
     onSuccess: (record) => setLocation(`/articles/${record.id}`),
-    onError: (error: any) => toast({ title: "Analysis unavailable", description: readableAnalysisError(error), variant: "destructive" }),
+    onError: (error: any) => toast({ title: (error?.data ?? error?.response?.data)?.code === "HOMEPAGE_NOT_ARTICLE" ? "Use an individual article link" : "Analysis unavailable", description: readableAnalysisError(error), variant: (error?.data ?? error?.response?.data)?.code === "HOMEPAGE_NOT_ARTICLE" ? "default" : "destructive" }),
   } });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (analyze.isPending) return;
+    if (mode === "url" && /^\/(?:home|index(?:\.[a-z]+)?)?\/*$/i.test(new URL(url).pathname)) {
+      toast({ title: "Use an individual article link", description: "This link opens a homepage. Open a specific article and paste its full URL here, or choose Paste text to assess a passage." });
+      return;
+    }
     analyze.mutate({ data: { title: title.trim() || undefined, ...(mode === "url" ? { url: url.trim() } : { content: content.trim() }) } });
   };
 
@@ -47,7 +56,7 @@ export default function Analyze() {
           </details>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={mode} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, y: -5 }} transition={{ duration: reduce ? 0 : .18 }}>
-              {mode === "url" ? <label className="studio-field"><span>Article address</span><Input type="url" required value={url} onChange={(event) => setUrl(event.target.value)} maxLength={2048} placeholder="https://publication.com/story" /></label> : <label className="studio-field"><span>Source text <b><motion.span key={content.length} initial={reduce ? false : { opacity: .55, y: 2 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduce ? 0 : .12 }}>{content.length.toLocaleString()}</motion.span> <i>/ 12,000</i></b></span><Textarea required minLength={50} maxLength={12000} value={content} onChange={(event) => setContent(event.target.value)} className="studio-textarea" placeholder="Paste the article or claim you want to examine…" /></label>}
+              {mode === "url" ? <label className="studio-field"><span>Article address</span><Input type="url" required value={url} onChange={(event) => setUrl(event.target.value)} maxLength={2048} placeholder="https://publication.com/story" aria-describedby="article-url-help" /><small id="article-url-help">Open a specific story and paste its full URL. Publication homepages and section pages cannot be assessed.</small></label> : <label className="studio-field"><span>Source text <b><motion.span key={content.length} initial={reduce ? false : { opacity: .55, y: 2 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduce ? 0 : .12 }}>{content.length.toLocaleString()}</motion.span> <i>/ 12,000</i></b></span><Textarea required minLength={50} maxLength={12000} value={content} onChange={(event) => setContent(event.target.value)} className="studio-textarea" placeholder="Paste the article or claim you want to examine…" /></label>}
             </motion.div>
           </AnimatePresence>
           <div className="studio-privacy"><ShieldCheck/><p>Submitted text may be stored in your investigation history and sent to the configured inference provider. Do not submit sensitive personal data.</p></div>

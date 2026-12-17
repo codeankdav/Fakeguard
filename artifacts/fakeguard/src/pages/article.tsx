@@ -16,7 +16,7 @@ export default function ArticlePage() {
     articleId,
     { query: { enabled: Boolean(isLoaded && isSignedIn && articleId), queryKey: ["legacy-article-detail", userId ?? "guest", articleId] } }
   );
-  const { data: verificationResponse, isLoading: verificationLoading, isError: verificationError } = useGetArticleVerification(
+  const { data: verificationResponse, isLoading: verificationLoading, isError: verificationError, error: verificationFailure } = useGetArticleVerification(
     articleId,
     { query: { enabled: Boolean(isLoaded && isSignedIn && articleId), queryKey: ["article-verification", userId ?? "guest", articleId] } },
   );
@@ -53,7 +53,7 @@ export default function ArticlePage() {
         <AnalysisResult
         article={reportArticle}
         verificationLoading={verificationLoading}
-        verificationError={verificationError}
+        verificationError={verificationError && (verificationFailure?.data as { code?: string } | undefined)?.code !== "VERIFICATION_NOT_FOUND"}
         showSubmittedContent
       />
     </ReportFrame>

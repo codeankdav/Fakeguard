@@ -4,24 +4,35 @@ import {
   type NormalizedLLMAnalysis,
   type OpenAICompatibleClient,
 } from "./text-inference.service.ts";
-import { extractArticleDocument } from "./url-html-extraction.ts";
+import { ArticleExtractionError, extractArticleDocument, pathnameLooksLikeHomepage } from "./url-html-extraction.ts";
 
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_FETCH_BYTES = 2 * 1024 * 1024; // 2 MiB
 const MAX_REDIRECTS = 3;
 
+function extractSourceText(body: string, contentType: string, url: string): { text: string; title?: string } {
+  if (contentType === "text/plain") {
+    const text = body.trim();
+    if (text.length < 50) throw new ArticleExtractionError("INSUFFICIENT_ARTICLE_CONTENT", "The URL did not contain enough readable text to analyze.");
+    return { text: text.slice(0, 12_000) };
+  }
+  const document = extractArticleDocument(body, url);
+  return { text: document.text, title: document.title };
+}
+
 export async function extractArticleTextFromUrl(
   url: string,
   fetchOptions: SafeFetchOptions = {},
 ): Promise<string> {
-  const { body } = await safeFetchText(url, {
+  if (pathnameLooksLikeHomepage(url)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
+  const { body, contentType } = await safeFetchText(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
     maxBytes: MAX_FETCH_BYTES,
     maxRedirects: MAX_REDIRECTS,
     ...fetchOptions,
   });
 
-  return extractArticleDocument(body, url).text;
+  return extractSourceText(body, contentType, url).text;
 }
 
 export async function analyzeUrlWithLLM(
@@ -33,18 +44,19 @@ export async function analyzeUrlWithLLM(
     signal?: AbortSignal;
   } = {},
 ): Promise<NormalizedLLMAnalysis> {
-  const { body } = await safeFetchText(url, {
+  if (pathnameLooksLikeHomepage(url)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
+  const { body, contentType } = await safeFetchText(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
     maxBytes: MAX_FETCH_BYTES,
     maxRedirects: MAX_REDIRECTS,
     ...options.fetchOptions,
   });
-  const document = extractArticleDocument(body, url);
-  const analysis = await analyzeTextWithLLM(document.text, {
+  const source = extractSourceText(body, contentType, url);
+  const analysis = await analyzeTextWithLLM(source.text, {
     url,
-    title: options.title ?? document.title,
+    title: options.title ?? source.title,
     client: options.client,
     signal: options.signal,
   });
-  return { ...analysis, title: analysis.title ?? document.title };
+  return { ...analysis, title: analysis.title ?? source.title };
 }

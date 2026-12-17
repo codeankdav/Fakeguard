@@ -43,3 +43,16 @@ test("rejects paywalls, consent walls, malformed and insufficient pages", () => 
   assert.throws(() => extractArticleDocument("<article><p>Short</p></article>", "https://example.test/news/a"), (error: any) => error.code === "INSUFFICIENT_ARTICLE_CONTENT" || error.code === "ARTICLE_EXTRACTION_FAILED");
   assert.throws(() => extractArticleDocument("<article><p>", "https://example.test/news/a"), ArticleExtractionError);
 });
+
+
+test("article login mention in the body does not block readable content", () => {
+  const document = extractArticleDocument(article("The report says residents can sign in to a portal to read their records."), "https://example.test/news/report");
+  assert.match(document.text, /sign in to a portal/);
+});
+
+
+test("extracts readable pages without semantic article tags", () => {
+  const page = `<html><body><h1>Public report</h1><p>${paragraph}</p><p>${paragraph}</p><p>${paragraph}</p></body></html>`;
+  const document = extractArticleDocument(page, "https://example.test/reports/mission");
+  assert.equal(document.paragraphCount, 3);
+});

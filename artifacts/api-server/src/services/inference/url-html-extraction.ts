@@ -9,19 +9,22 @@ function cleanText(value: string): string { return value.replace(/\u00a0/g, " ")
 function metadata($: CheerioAPI, selector: string): string | undefined { const value = $(selector).first().attr("content") ?? $(selector).first().text(); return value ? cleanText(value) : undefined; }
 function removeNonContent($: CheerioAPI): void { $("script, style, noscript, template, nav, header, footer, aside, form, dialog, iframe, svg").remove(); $("[hidden], [aria-hidden='true'], [style*='display:none'], [style*='visibility:hidden']").remove(); $("[class*='advert'], [class*='sponsor'], [id*='advert'], [id*='sponsor'], [class*='cookie'], [id*='cookie']").remove(); }
 function candidateScore($: CheerioAPI, element: any): number { const node = $(element); const paragraphs = node.find("p").filter((_index, p) => cleanText($(p).text()).length >= 40).length; return Math.min(cleanText(node.text()).length, 20_000) + paragraphs * 1_000 - node.find("a").length * 100; }
-function pathnameLooksLikeHomepage(url?: string): boolean { if (!url) return false; try { const path = new URL(url).pathname.replace(/\/+$/, ""); return path === "" || /^\/(home|index)(?:\.[a-z]+)?$/i.test(path); } catch { return false; } }
+export function pathnameLooksLikeHomepage(url?: string): boolean { if (!url) return false; try { const path = new URL(url).pathname.replace(/\/+$/, ""); return path === "" || /^\/(home|index)(?:\.[a-z]+)?$/i.test(path); } catch { return false; } }
 export function extractArticleDocument(body: string, sourceUrl?: string): ArticleDocument {
   if (!body || body.trim().length < 50) throw new ArticleExtractionError("ARTICLE_EXTRACTION_FAILED", "The page did not contain readable HTML.");
   const $ = load(body); const title = metadata($, "meta[property='og:title']") ?? metadata($, "h1") ?? metadata($, "title"); removeNonContent($);
   const rawText = cleanText($("body").text());
   if (pathnameLooksLikeHomepage(sourceUrl)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
-  if (REJECTION_PATTERNS.some((pattern) => pattern.test(rawText))) throw new ArticleExtractionError("PAYWALL_OR_CONSENT", "This page requires sign-in, consent, or a subscription before its article can be read.");
-  const best = $("article, [itemprop='articleBody'], main, [role='main']").toArray().map((element) => ({ element, score: candidateScore($, element) })).sort((a, b) => b.score - a.score)[0]?.element;
+  const best = $("article, [itemprop='articleBody'], main, [role='main']").toArray().map((element) => ({ element, score: candidateScore($, element) })).sort((a, b) => b.score - a.score)[0]?.element
+    ?? ($("body p").length >= 3 && $("body a").length <= 20 ? $("body")[0] : undefined);
   const paragraphs = best ? $(best).find("p").toArray().map((p) => cleanText($(p).text())).filter((text) => text.length >= 25) : [];
   const text = paragraphs.length ? paragraphs.join("\n\n") : cleanText(best ? $(best).text() : "");
   const links = $("a").length; const headings = $("h1, h2, h3").length;
   if (links > 20 && headings >= 4 && paragraphs.length < 5) throw new ArticleExtractionError("SECTION_LISTING_NOT_ARTICLE", "This page appears to be a section or story listing. Open an individual article before analyzing it.");
-  if (!best || text.length < 300 || paragraphs.length < 2) throw new ArticleExtractionError("INSUFFICIENT_ARTICLE_CONTENT", "The page did not contain enough readable article content to analyze.");
+  if (!best || text.length < 300 || paragraphs.length < 2) {
+    if (REJECTION_PATTERNS.some((pattern) => pattern.test(rawText))) throw new ArticleExtractionError("PAYWALL_OR_CONSENT", "This page requires sign-in, consent, or a subscription before its article can be read.");
+    throw new ArticleExtractionError("INSUFFICIENT_ARTICLE_CONTENT", "The page did not contain enough readable article content to analyze.");
+  }
   return { text: text.slice(0, MAX_TEXT_CHARS), title, publisher: metadata($, "meta[property='og:site_name']") ?? metadata($, "meta[name='application-name']"), author: metadata($, "meta[name='author']") ?? metadata($, "[rel='author']"), publishedAt: metadata($, "meta[property='article:published_time']") ?? metadata($, "time[datetime]"), canonicalUrl: metadata($, "link[rel='canonical']"), contentType: "article", paragraphCount: paragraphs.length };
 }
 export function extractReadableArticleText(body: string, sourceUrl?: string): string { return extractArticleDocument(body, sourceUrl).text; }

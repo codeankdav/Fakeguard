@@ -9,6 +9,7 @@ import {
 } from "./text-inference.service.ts";
 import {
   analyzeUrlWithLLM,
+  extractArticleTextFromUrl,
 } from "./url-inference.service.ts";
 import { SafeFetchError } from "../../lib/safe-fetch.ts";
 
@@ -25,7 +26,7 @@ function mockClientWithContent(content: string, model = "gpt-4o-mini") {
   };
 }
 
-test("analyzeTextWithLLM parses strict structured JSON and maps a corroborated result", async () => {
+test("analyzeTextWithLLM never trusts a model-claimed corroboration", async () => {
   const client = mockClientWithContent(
     JSON.stringify({
       title: "Test Article",
@@ -42,11 +43,14 @@ test("analyzeTextWithLLM parses strict structured JSON and maps a corroborated r
   );
 
   const normalized = await analyzeTextWithLLM("Valid article text content here.", { client });
-  assert.equal(normalized.verdict, "real");
+  assert.equal(normalized.verdict, "uncertain");
+  assert.equal(normalized.independentCorroborationAvailable, false);
+  assert.deepEqual(normalized.citations, []);
+  assert.match(normalized.explanation, /Independent sources were not retrieved or checked/);
   assert.equal(normalized.confidenceScore, 0.85);
 
   const unified = mapLLMResultToUnifiedResult("ana-1", "job-1", "text", normalized);
-  assert.equal(unified.outcome, "supported");
+  assert.equal(unified.outcome, "inconclusive");
   assert.equal(unified.rawScore, null);
   assert.equal(unified.scoreType, null);
   assert.equal(unified.calibratedProbability, null);
@@ -109,7 +113,8 @@ test("verdict integrity keeps unsupported, satire, recent, and conflicting claim
       independentCorroborationAvailable: true, evidence: ["source passage"], redFlags: [], positiveIndicators: [], citations: ["source-1"],
     })),
   });
-  assert.equal(supported.verdict, "real");
+  assert.equal(supported.verdict, "uncertain");
+  assert.equal(supported.independentCorroborationAvailable, false);
 });
 
 test("inference uses a trusted system message and bounded structured output", async () => {
@@ -190,4 +195,42 @@ test("analyzeUrlWithLLM makes no inference call for a homepage", async () => {
     (error: any) => error.code === "HOMEPAGE_NOT_ARTICLE",
   );
   assert.equal(calls, 0);
+});
+
+test("portal homepage is rejected before any network request", async () => {
+  let requests = 0;
+  await assert.rejects(
+    () => analyzeUrlWithLLM("https://internship.aicte-india.org/", {
+      fetchOptions: { httpsRequestFn: (() => { requests += 1; throw new Error("unexpected fetch"); }) as any },
+    }),
+    (error: any) => error.code === "HOMEPAGE_NOT_ARTICLE",
+  );
+  await assert.rejects(
+    () => extractArticleTextFromUrl("https://internship.aicte-india.org/", {
+      httpsRequestFn: (() => { requests += 1; throw new Error("unexpected fetch"); }) as any,
+    }),
+    (error: any) => error.code === "HOMEPAGE_NOT_ARTICLE",
+  );
+  assert.equal(requests, 0);
+});
+
+
+test("extracts bounded text from a public plain-text URL", async () => {
+  const mockHttp = ((_url: any, _opts: any, callback: any) => {
+    const request = new EventEmitter() as any;
+    request.destroy = () => {};
+    request.end = () => {
+      const response = new PassThrough() as any;
+      response.statusCode = 200;
+      response.headers = { "content-type": "text/plain; charset=utf-8" };
+      callback(response);
+      response.end("A public report describing its methods and measurements. ".repeat(5));
+    };
+    return request;
+  }) as unknown as typeof http.request;
+  const text = await extractArticleTextFromUrl("https://example.com/report.txt", {
+    lookupFn: async () => [{ address: "93.184.216.34", family: 4 }],
+    httpsRequestFn: mockHttp,
+  });
+  assert.match(text, /public report/);
 });
