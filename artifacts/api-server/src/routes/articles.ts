@@ -242,7 +242,7 @@ router.post("/", requireAuth, async (req: any, res) => {
       userId: req.userId,
       title: title ?? analysis.title ?? null,
       url: url ?? null,
-      content: content ?? null,
+      content: textToAnalyze,
       verdict: analysis.verdict,
       confidenceScore: analysis.confidenceScore,
       explanation: analysis.explanation,

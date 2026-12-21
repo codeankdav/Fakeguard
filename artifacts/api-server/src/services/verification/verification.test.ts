@@ -133,3 +133,30 @@ test("mocked providers produce typed evidence records and an explicit insufficie
   assert.match(result.evidence[0]?.id ?? "", /^[0-9a-f-]{20,}$/);
   delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;
 });
+
+test("adjudication regression matrix rejects duplicate-source and fabricated-evidence conclusions", async () => {
+  const claims = [{id:"c",text:"The observatory measured 12 signals.",type:"factual" as const}];
+  const base = {claimId:"c",retrievedPassage:"The observatory measured 12 signals.",retrievedAt:"2026-01-01T00:00:00Z",status:"retrieved" as const};
+  const first = {...base,id:"a",sourceUrl:"https://one.example/report",independentSourceKey:"invented-1"};
+  const second = {...base,id:"b",sourceUrl:"https://two.example/report",independentSourceKey:"invented-2"};
+  const cases = [
+    {name:"distinct hosts",outcome:"supported",evidence:[first,second],ids:["a","b"],expected:"supported"},
+    {name:"same host, different publisher labels",outcome:"supported",evidence:[first,{...second,sourceUrl:"https://www.one.example/other",publisher:"Different"}],ids:["a","b"],expected:"insufficient_evidence"},
+    {name:"forged mixed citation",outcome:"mixed",evidence:[first,second],ids:["invented"],expected:"insufficient_evidence"},
+    {name:"wrong claim citation",outcome:"mixed",evidence:[{...first,claimId:"other"}],ids:["a"],expected:"insufficient_evidence"},
+    {name:"unavailable passage",outcome:"contradicted",evidence:[first,{...second,retrievedPassage:null}],ids:["a","b"],expected:"insufficient_evidence"},
+    {name:"future publication",outcome:"supported",evidence:[first,{...second,publishedAt:"2999-01-01"}],ids:["a","b"],expected:"insufficient_evidence"},
+  ];
+  for(const scenario of cases){
+    const client={chat:{completions:{create:async()=>({choices:[{message:{content:JSON.stringify({assessments:[{claimId:"c",outcome:scenario.outcome,citationIds:scenario.ids,rationale:"Definitely proven."}]})}}]})}}};
+    const result=await adjudicateEvidence(claims,scenario.evidence,client);
+    assert.equal(result.assessments[0].outcome,scenario.expected,scenario.name);
+    if(scenario.expected==="insufficient_evidence"){
+      assert.deepEqual(result.assessments[0].citationIds,[],scenario.name);
+      assert.doesNotMatch(result.assessments[0].rationale,/Definitely proven/,scenario.name);
+    }
+  }
+  const empty=await adjudicateEvidence(claims,[],{chat:{completions:{create:async()=>{throw new Error("must not call model");}}}});
+  assert.equal(empty.summary.counts.insufficient_evidence,1);
+  assert.equal(empty.summary.status,"insufficient_evidence");
+});

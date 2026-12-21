@@ -55,7 +55,7 @@ export async function extractFactualClaims(content: string, client: OpenAICompat
 }
 
 function sourceKey(url: string, publisher?: string): string {
-  try { return `${new URL(url).hostname.replace(/^www\./, "").toLowerCase()}|${(publisher ?? "").trim().toLowerCase()}`; } catch { return `invalid|${publisher ?? ""}`; }
+  try { return new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return `invalid|${publisher ?? ""}`; }
 }
 
 export function deduplicateSearchResults(results: SearchResult[], limit: number): SearchResult[] {
@@ -104,7 +104,7 @@ function buildSummary(assessments: ClaimAssessment[]): VerificationSummary {
 
 export async function adjudicateEvidence(claims: FactualClaim[], evidence: EvidenceRecord[], client: OpenAICompatibleClient, options: { signal?: AbortSignal } = {}): Promise<{ assessments: ClaimAssessment[]; summary: VerificationSummary }> {
   const usable = evidence.filter((item) => item.status === "retrieved" && item.retrievedPassage).slice(0, 6);
-  if (!usable.length) return { assessments: claims.filter((claim) => claim.type === "factual").map((claim) => ({ claimId: claim.id, outcome: "insufficient_evidence", citationIds: [], rationale: "No retrieved evidence passage was available." })), summary: buildSummary([]) };
+  if (!usable.length) return { assessments: claims.filter((claim) => claim.type === "factual").map((claim) => ({ claimId: claim.id, outcome: "insufficient_evidence", citationIds: [], rationale: "No retrieved evidence passage was available." })), summary: buildSummary(claims.filter((claim) => claim.type === "factual").map((claim) => ({ claimId: claim.id, outcome: "insufficient_evidence", citationIds: [], rationale: "No retrieved evidence passage was available." }))) };
   const response = await client.chat.completions.create({
     model: process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
     messages: [
@@ -125,12 +125,12 @@ export async function adjudicateEvidence(claims: FactualClaim[], evidence: Evide
     const item = assessmentList.find((candidate: any) => candidate?.claimId === claim.id) as Record<string, unknown> | undefined;
     const citationIds = Array.isArray(item?.citationIds) ? item.citationIds.filter((id): id is string => typeof id === "string") : [];
     const cited = evidence.filter((record) => citationIds.includes(record.id) && record.claimId === claim.id && record.status === "retrieved");
-    const independent = new Set(cited.map((record) => record.independentSourceKey)).size;
+    const independent = new Set(cited.map((record) => sourceKey(record.sourceUrl))).size;
     const requested = item?.outcome;
     const validOutcome = ["supported", "contradicted", "mixed", "insufficient_evidence", "unavailable"].includes(String(requested));
     const decisive = (requested === "supported" || requested === "contradicted") && independent >= 2 && evidenceIsValid(evidence, claim.id, citationIds);
-    const outcome: ClaimAssessmentOutcome = validOutcome && (requested === "mixed" || requested === "insufficient_evidence" || requested === "unavailable" || decisive) ? requested as ClaimAssessmentOutcome : "insufficient_evidence";
-    return { claimId: claim.id, outcome, citationIds: outcome === "insufficient_evidence" ? [] : citationIds, rationale: typeof item?.rationale === "string" ? item.rationale.slice(0, 800) : "Evidence was insufficient for a validated assessment." };
+    const outcome: ClaimAssessmentOutcome = validOutcome && ((requested === "mixed" && evidenceIsValid(evidence, claim.id, citationIds)) || requested === "insufficient_evidence" || requested === "unavailable" || decisive) ? requested as ClaimAssessmentOutcome : "insufficient_evidence";
+    return { claimId: claim.id, outcome, citationIds: outcome === "insufficient_evidence" ? [] : citationIds, rationale: outcome !== requested ? "The proposed assessment did not meet citation or source-independence requirements. No conclusive finding is accepted." : typeof item?.rationale === "string" ? item.rationale.slice(0, 800) : "Evidence was insufficient for a validated assessment." };
   });
   return { assessments, summary: buildSummary(assessments) };
 }

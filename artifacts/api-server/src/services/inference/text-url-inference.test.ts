@@ -234,3 +234,19 @@ test("extracts bounded text from a public plain-text URL", async () => {
   });
   assert.match(text, /public report/);
 });
+
+test("source grounding retains exact English and Hindi passages and rejects invented, altered, and title-only evidence", async () => {
+  const source="The observatory did not detect water on 12 March 2025. यह दावा अभी स्वतंत्र रूप से सत्यापित नहीं हुआ है।";
+  const evidence=["The observatory did not detect water on 12 March 2025.","The observatory did detect water on 12 March 2025.","The observatory did not detect water on 12 March 2024.","यह दावा अभी स्वतंत्र रूप से सत्यापित नहीं हुआ है।","NASA confirms the claim.","Title-only information"];
+  const result=await analyzeTextWithLLM(source,{title:"Title-only information",client:mockClientWithContent(JSON.stringify({title:"Test",verdict:"real",confidenceScore:0.99,classification:"supported",independentCorroborationAvailable:true,explanation:"Verified",evidence,redFlags:[],positiveIndicators:[],citations:[]}))});
+  assert.equal(result.evidence.length,2);
+  assert.ok(result.evidence.every(item=>item.includes("not independently verified")));
+  assert.match(result.evidence[0],/did not detect/);
+  assert.match(result.evidence[1],/स्वतंत्र/);
+  assert.equal(result.classification,"insufficient_evidence");
+  assert.equal(result.verdict,"uncertain");
+});
+
+test("truncated completions are rejected even when the provider returns parseable JSON", async()=>{
+  await assert.rejects(analyzeTextWithLLM("A bounded test claim.",{client:{chat:{completions:{create:async()=>({choices:[{finish_reason:"length",message:{content:"{}"}}]})}}}}),/truncated/);
+});
