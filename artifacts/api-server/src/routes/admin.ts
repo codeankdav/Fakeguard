@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Router } from "express";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { db, pool, articlesTable, adminAuditLogsTable } from "@workspace/db";
+import { db, probePreviewVerificationSchema, articlesTable, adminAuditLogsTable } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/require-auth";
 import { requireAdmin } from "../middlewares/require-admin";
 import { requirePermission } from "../middlewares/require-permission";
@@ -10,7 +10,7 @@ import { recordAdminAuditEvent } from "../services/admin-audit.service";
 import { probeClerk, probeGroq, probeUpstash } from "../services/admin-health-probes";
 import { getVerificationUsage } from "../services/verification/operational";
 
-import { previewDatabaseTarget, verificationConfigurationChecks, verificationTables } from "../services/verification/readiness";
+import { verificationConfigurationChecks } from "../services/verification/readiness";
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
@@ -103,21 +103,8 @@ router.get("/verification-usage", requirePermission("admin:metrics"), async (req
   await recordAdminAuditEvent({ actorUserId: (req as AuthenticatedRequest).userId, action: "admin.verification_usage.read", outcome: "success" });
   res.setHeader("Cache-Control", "private, no-store");
   const readiness: Record<string, string> = verificationConfigurationChecks();
-  if (process.env.VERCEL_ENV === "preview" && previewDatabaseTarget(process.env.DATABASE_URL)) {
-    let client;
-    try {
-      client = await pool.connect();
-      const socket = (client as any).connection?.stream;
-      if (!socket?.encrypted || !socket.authorized || socket.authorizationError || socket.servername !== new URL(process.env.DATABASE_URL!).hostname) throw new Error("TLS not verified");
-      const identity = (await client.query("select current_database() as database, current_user as role")).rows[0];
-      if (identity.database !== "neondb" || identity.role !== "neondb_owner") throw new Error("Identity mismatch");
-      readiness.databaseIdentityAndTls = "passed";
-      const rows = (await client.query("select table_name from information_schema.tables where table_schema='public' and table_name=ANY($1)", [verificationTables])).rows;
-      const missing = verificationTables.filter(name => !rows.some(row => row.table_name === name));
-      readiness.verificationTables = missing.length ? `Missing: ${missing.join(", ")}` : "all four present";
-    } catch { readiness.databaseIdentityAndTls = "unavailable; activation blocked"; }
-    finally { client?.release(); }
-  }
+  Object.assign(readiness, await probePreviewVerificationSchema());
+
   return res.json({ readiness, enabled: process.env.TRUSTSHIELD_VERIFICATION_ENABLED === "true", metrics: getVerificationUsage(), estimatedCostUsd: null, note: "Measured provider usage and cost are unavailable until live providers are activated." });
 });
 

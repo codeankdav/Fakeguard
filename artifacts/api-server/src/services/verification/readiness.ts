@@ -21,7 +21,6 @@ export function verificationConfigurationChecks(env: NodeJS.ProcessEnv = process
     providerCredentials: config.missing.some(name => name.includes('KEY') || name.includes('credentials')) ? 'missing' : 'configured; not yet exercised',
     atomicBudget: env.VERIFICATION_BUDGET_ATOMIC === 'true' ? 'configured; live reservation required' : 'disabled',
     dedicatedNamespace: namespace ? 'configured' : 'missing or unsafe',
-    previewDatabaseTarget: previewDatabaseTarget(env.DATABASE_URL) ? 'approved target; TLS required' : 'not validated',
     providerQuota: 'Check the provider account: configuration does not establish free quota',
   };
 }
