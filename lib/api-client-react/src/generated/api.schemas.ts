@@ -389,6 +389,19 @@ export interface CapabilityDisabled {
   message: string;
 }
 
+export type GetAdminVerificationUsage200Metrics = { [key: string]: unknown };
+
+export type GetAdminVerificationUsage200Readiness = {[key: string]: string};
+
+export type GetAdminVerificationUsage200 = {
+  enabled: boolean;
+  metrics: GetAdminVerificationUsage200Metrics;
+  /** @nullable */
+  estimatedCostUsd?: number | null;
+  note: string;
+  readiness: GetAdminVerificationUsage200Readiness;
+};
+
 export type GetAdminActivityParams = {
 from?: string;
 to?: string;

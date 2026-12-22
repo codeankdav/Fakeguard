@@ -61,7 +61,7 @@ export interface VerificationOptions {
 }
 
 export interface RequestBudget {
-  reserve(kind: "search" | "fact_check" | "evidence" | "adjudication", investigationId: string, tokens: number): Promise<boolean>;
+  reserve(kind: "extraction" | "search" | "fact_check" | "evidence" | "adjudication", investigationId: string, tokens: number): Promise<boolean>;
 }
 
 export interface VerificationResult {

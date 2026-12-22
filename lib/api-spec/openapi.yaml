@@ -14,6 +14,38 @@ tags:
   - name: admin
     description: Restricted aggregate administration operations
 paths:
+  /admin/verification-usage:
+    get:
+      operationId: getAdminVerificationUsage
+      security: [{ ClerkSession: [] }]
+      tags: [admin]
+      summary: Administrator-only verification usage and nonsecret readiness checks
+      responses:
+        "200":
+          description: Readiness is configuration and schema evidence, not provider quota approval
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, metrics, note, readiness]
+                properties:
+                  enabled:
+                    type: boolean
+                  metrics:
+                    type: object
+                    additionalProperties: true
+                  estimatedCostUsd:
+                    type: [number, "null"]
+                  note:
+                    type: string
+                  readiness:
+                    type: object
+                    additionalProperties:
+                      type: string
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator metrics permission required
   /healthz:
     get:
       operationId: healthCheck

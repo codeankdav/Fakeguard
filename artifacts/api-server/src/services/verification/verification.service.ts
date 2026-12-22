@@ -39,7 +39,8 @@ export async function extractFactualClaims(content: string, client: OpenAICompat
     max_tokens: 500,
     response_format: { type: "json_object" },
     temperature: 0,
-  }, { signal: options.signal });
+  }, { signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000) });
+  if (response?.choices?.[0]?.finish_reason === "length") throw new Error("Verification model output was truncated.");
   const raw = response?.choices?.[0]?.message?.content;
   if (typeof raw !== "string") throw new Error("Claim extractor returned no content.");
   const claims = jsonObject(raw).claims;
@@ -83,9 +84,9 @@ export function isExactClaimMatch(claim: string, result: SearchResult): boolean 
 }
 
 export class InMemoryVerificationBudget implements RequestBudget {
-  private readonly counts = { search: 0, fact_check: 0, evidence: 0, adjudication: 0 };
-  private readonly limits: { search: number; fact_check: number; evidence: number; adjudication: number };
-  constructor(limits: Partial<{ search: number; fact_check: number; evidence: number; adjudication: number }> = {}) { this.limits = { search: 30, fact_check: 30, evidence: 60, adjudication: 10, ...limits }; }
+  private readonly counts = { extraction: 0, search: 0, fact_check: 0, evidence: 0, adjudication: 0 };
+  private readonly limits: { extraction: number; search: number; fact_check: number; evidence: number; adjudication: number };
+  constructor(limits: Partial<{ extraction: number; search: number; fact_check: number; evidence: number; adjudication: number }> = {}) { this.limits = { extraction: 10, search: 30, fact_check: 30, evidence: 60, adjudication: 10, ...limits }; }
   async reserve(kind: keyof InMemoryVerificationBudget["counts"]): Promise<boolean> { if (this.counts[kind] >= this.limits[kind]) return false; this.counts[kind] += 1; return true; }
 }
 
@@ -115,6 +116,7 @@ export async function adjudicateEvidence(claims: FactualClaim[], evidence: Evide
     response_format: { type: "json_object" },
     temperature: 0,
   }, { signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(ADJUDICATION_TIMEOUT_MS)]) : AbortSignal.timeout(ADJUDICATION_TIMEOUT_MS) });
+  if (response?.choices?.[0]?.finish_reason === "length") throw new Error("Verification model output was truncated.");
   const raw = response?.choices?.[0]?.message?.content;
   if (typeof raw !== "string") throw new Error("Evidence adjudicator returned no content.");
   const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { assessments?: unknown };
@@ -148,7 +150,8 @@ async function fetchEvidence(claimId: string, result: SearchResult, signal?: Abo
     const fetched = await cachedPublicEvidence(result.url, () => fetchText(result.url, signal));
     abortIfNeeded(signal);
     let passage = fetched.body.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    if (fetched.contentType.includes("html")) { try { passage = extractReadableArticleText(fetched.body).slice(0, MAX_PASSAGE_CHARS); } catch { passage = passage.slice(0, MAX_PASSAGE_CHARS); } }
+    if (fetched.contentType.includes("html")) passage = extractReadableArticleText(fetched.body, fetched.url).slice(0, MAX_PASSAGE_CHARS);
+    else passage = passage.slice(0, MAX_PASSAGE_CHARS);
     if (!passage) return { id, claimId, sourceUrl: fetched.url, publisher: result.publisher, title: result.title, publishedAt: result.publishedAt, retrievedPassage: null, retrievedAt, status: "insufficient", independentSourceKey: sourceKey(fetched.url, result.publisher), error: "No readable passage was retrieved." };
     return { id, claimId, sourceUrl: fetched.url, publisher: result.publisher, title: result.title, publishedAt: result.publishedAt, retrievedPassage: passage, retrievedAt, status: "retrieved", independentSourceKey: sourceKey(fetched.url, result.publisher) };
   } catch (error) {

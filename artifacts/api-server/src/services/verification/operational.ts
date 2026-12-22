@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 
-export type UsageKind = "search" | "fact_check" | "evidence" | "adjudication";
+export type UsageKind = "extraction" | "search" | "fact_check" | "evidence" | "adjudication";
 export interface VerificationUsage { requests: number; measuredTokens: number; estimatedTokens: number; failures: number; totalLatencyMs: number; cacheHits: number; cacheMisses: number; }
 
-const usage: Record<UsageKind, VerificationUsage> = Object.fromEntries(["search", "fact_check", "evidence", "adjudication"].map((key) => [key, { requests: 0, measuredTokens: 0, estimatedTokens: 0, failures: 0, totalLatencyMs: 0, cacheHits: 0, cacheMisses: 0 }])) as Record<UsageKind, VerificationUsage>;
+const usage: Record<UsageKind, VerificationUsage> = Object.fromEntries(["extraction", "search", "fact_check", "evidence", "adjudication"].map((key) => [key, { requests: 0, measuredTokens: 0, estimatedTokens: 0, failures: 0, totalLatencyMs: 0, cacheHits: 0, cacheMisses: 0 }])) as Record<UsageKind, VerificationUsage>;
 const cache = new Map<string, { expiresAt: number; value: { url: string; contentType: string; body: string } }>();
 const pending = new Map<string, Promise<{ url: string; contentType: string; body: string }>>();
 const breaker = new Map<string, { failures: number; openedUntil: number }>();

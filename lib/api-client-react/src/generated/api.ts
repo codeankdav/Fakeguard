@@ -32,6 +32,7 @@ import type {
   GetAdminActivityParams,
   GetAdminAuditLogsParams,
   GetAdminUsersParams,
+  GetAdminVerificationUsage200,
   HealthStatus,
   ListArticlesParams,
   VerificationResponse
@@ -46,6 +47,83 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+
+
+export const getGetAdminVerificationUsageUrl = () => {
+
+
+
+
+  return `/api/admin/verification-usage`
+}
+
+/**
+ * @summary Administrator-only verification usage and nonsecret readiness checks
+ */
+export const getAdminVerificationUsage = async ( options?: RequestInit): Promise<GetAdminVerificationUsage200> => {
+
+  return customFetch<GetAdminVerificationUsage200>(getGetAdminVerificationUsageUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminVerificationUsageQueryKey = () => {
+    return [
+    `/api/admin/verification-usage`
+    ] as const;
+    }
+
+
+export const getGetAdminVerificationUsageQueryOptions = <TData = Awaited<ReturnType<typeof getAdminVerificationUsage>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminVerificationUsage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminVerificationUsageQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminVerificationUsage>>> = ({ signal }) => getAdminVerificationUsage({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminVerificationUsage>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminVerificationUsageQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminVerificationUsage>>>
+export type GetAdminVerificationUsageQueryError = ErrorType<void>
+
+
+/**
+ * @summary Administrator-only verification usage and nonsecret readiness checks
+ */
+
+export function useGetAdminVerificationUsage<TData = Awaited<ReturnType<typeof getAdminVerificationUsage>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminVerificationUsage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminVerificationUsageQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
 
 
 

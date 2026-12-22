@@ -126,7 +126,7 @@ test("mocked providers produce typed evidence records and an explicit insufficie
   }, {
     maxEvidenceFetches: 1,
     globalBudget: new InMemoryVerificationBudget(),
-    fetchText: async (url) => ({ url, contentType: "text/html", body: "<article><p>Retrieved public passage supporting the claim.</p></article>" }),
+    fetchText: async (url) => ({ url, contentType: "text/html", body: `<article><p>${"Retrieved public passage discussing the claim. ".repeat(5)}</p><p>${"Further context from the published report. ".repeat(5)}</p></article>` }),
   });
   assert.equal(result.status, "insufficient_evidence");
   assert.equal(result.evidence[0]?.status, "retrieved");
@@ -159,4 +159,14 @@ test("adjudication regression matrix rejects duplicate-source and fabricated-evi
   const empty=await adjudicateEvidence(claims,[],{chat:{completions:{create:async()=>{throw new Error("must not call model");}}}});
   assert.equal(empty.summary.counts.insufficient_evidence,1);
   assert.equal(empty.summary.status,"insufficient_evidence");
+});
+
+
+test("blocked evidence pages are never accepted as retrieved corroboration", async () => {
+  process.env.TRUSTSHIELD_VERIFICATION_ENABLED = "true";
+  try {
+    const result = await verifyClaims([{id:"blocked",text:"Earth is flat",type:"factual"}], {search:{search:async()=>[{url:"https://blocked.example/report"}]}}, {globalBudget:new InMemoryVerificationBudget(),fetchText:async url=>({url,contentType:"text/html",body:"<html><body><p>Please sign in to continue and subscribe to read this article.</p></body></html>"})});
+    assert.equal(result.evidence[0].status,"unavailable");
+    assert.equal(result.evidence[0].retrievedPassage,null);
+  } finally { delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED; }
 });

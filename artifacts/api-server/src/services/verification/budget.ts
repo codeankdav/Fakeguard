@@ -11,7 +11,7 @@ export class UpstashVerificationBudget implements RequestBudget {
   private readonly restUrl: string;
   private readonly restToken: string;
   constructor(restUrl: string, restToken: string, limits: Partial<VerificationBudgetLimits> = {}) { this.restUrl = restUrl; this.restToken = restToken; this.limits = { ...DEFAULT_LIMITS, ...limits }; }
-  async reserve(kind: "search" | "fact_check" | "evidence" | "adjudication", investigationId: string, tokens: number): Promise<boolean> {
+  async reserve(kind: "extraction" | "search" | "fact_check" | "evidence" | "adjudication", investigationId: string, tokens: number): Promise<boolean> {
     const day = new Date().toISOString().slice(0, 10);
     const safeId = createHash("sha256").update(investigationId).digest("hex").slice(0, 32);
     const requestIncrement = 1;

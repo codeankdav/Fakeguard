@@ -9,6 +9,18 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Administrator-only verification usage and nonsecret readiness checks
+ */
+export const GetAdminVerificationUsageResponse = zod.object({
+  "enabled": zod.boolean(),
+  "metrics": zod.record(zod.string(), zod.unknown()),
+  "estimatedCostUsd": zod.number().nullish(),
+  "note": zod.string(),
+  "readiness": zod.record(zod.string(), zod.string())
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */

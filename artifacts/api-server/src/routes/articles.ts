@@ -12,9 +12,10 @@ import { SafeFetchError } from "../lib/safe-fetch";
 import { createRateLimitStore } from "../lib/rate-limit";
 import { analyzeTextWithLLM } from "../services/inference/text-inference.service";
 import { createGroqClient } from "../services/inference/text-inference.service";
-import { extractFactualClaims, adjudicateEvidence, isVerificationEnabled, verifyClaims } from "../services/verification/verification.service";
+import { isVerificationEnabled } from "../services/verification/verification.service";
 import { createVerificationProviders } from "../services/verification/providers";
 import { getVerificationForOwner, persistVerificationResult } from "../services/verification/persistence.service";
+import { runVerification } from "../services/verification/run-verification";
 import { createVerificationBudget } from "../services/verification/budget";
 import { ArticleExtractionError } from "../services/inference/url-html-extraction";
 import {
@@ -217,22 +218,14 @@ router.post("/", requireAuth, async (req: any, res) => {
   }
 
   if (isVerificationEnabled()) {
-    const verificationKey = process.env.GROQ_API_KEY?.trim();
-    const verificationBudget = createVerificationBudget();
-    if (verificationKey && verificationBudget) {
-      try {
-        const client = createGroqClient(verificationKey);
-        const claims = await extractFactualClaims(textToAnalyze, client, { maxClaims: 3 });
-        const collected = await verifyClaims(claims, createVerificationProviders(), { maxClaims: 3, maxSearches: 3, maxEvidenceFetches: 6, concurrency: 2, globalBudget: verificationBudget, investigationId: String(req.id ?? `${req.userId}:${Date.now()}`) });
-        const canAdjudicate = collected.evidence.some((item) => item.status === "retrieved") && await verificationBudget.reserve("adjudication", String(req.id ?? `${req.userId}:${Date.now()}`), 700);
-        const adjudicated = canAdjudicate ? await adjudicateEvidence(collected.claims, collected.evidence, client) : { assessments: [], summary: { schemaVersion: "1.0" as const, status: collected.status, counts: { supported: 0, contradicted: 0, mixed: 0, insufficient_evidence: collected.claims.length, unavailable: 0 }, text: canAdjudicate ? collected.limitation : "Verification adjudication budget is exhausted; no conclusive outcome was produced." } };
-        verification = { schemaVersion: "1.0", enabled: true, status: adjudicated.summary.status, claims: collected.claims, evidence: collected.evidence, assessments: adjudicated.assessments, summary: adjudicated.summary };
-      } catch (error) {
-        req.log?.warn({ event: "verification.unavailable", reason: error instanceof Error ? error.name : "unknown" }, "Verification unavailable");
-        verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification could not complete because a provider or adjudication stage was unavailable." } };
-      }
-    } else {
-      verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification is enabled but its provider credential or atomic budget is unavailable." } };
+    try {
+      const verificationKey = process.env.GROQ_API_KEY?.trim();
+      const verificationBudget = createVerificationBudget();
+      verification = verificationKey && verificationBudget
+        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), String(req.id ?? `${req.userId}:${Date.now()}`))
+        : { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification is enabled but its provider credential or atomic budget is unavailable." } };
+    } catch {
+      verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification configuration is incomplete. No source search was performed." } };
     }
   }
 
@@ -252,7 +245,7 @@ router.post("/", requireAuth, async (req: any, res) => {
     })
     .returning();
 
-  if (verification.enabled && verification.claims.length && verification.status !== "unavailable") {
+  if (verification.enabled) {
     try {
       const persistedId = await persistVerificationResult({ articleId: article.id, userId: req.userId, claims: verification.claims, evidence: verification.evidence, assessments: verification.assessments, summary: verification.summary });
       verification = { ...verification, resultId: persistedId };

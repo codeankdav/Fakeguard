@@ -7,7 +7,7 @@ export async function persistVerificationResult(input: { articleId: number; user
   const resultId = randomUUID();
   await db.transaction(async (tx) => {
     await tx.insert(verificationResults).values({ id: resultId, articleId: input.articleId, userId: input.userId, schemaVersion: input.summary.schemaVersion, status: input.summary.status, summaryText: input.summary.text });
-    await tx.insert(verificationClaims).values(input.claims.map((claim) => {
+    if (input.claims.length) await tx.insert(verificationClaims).values(input.claims.map((claim) => {
       const assessment = input.assessments.find((item) => item.claimId === claim.id);
       return { id: claim.id, resultId, claimText: claim.text, claimType: claim.type, outcome: assessment?.outcome ?? "unavailable", rationale: assessment?.rationale ?? "No adjudication was available.", sourceStart: claim.sourceStart, sourceEnd: claim.sourceEnd };
     }));
@@ -26,5 +26,5 @@ export async function getVerificationForOwner(articleId: number, userId: string)
     db.select().from(verificationEvidence).where(eq(verificationEvidence.resultId, result.id)),
     db.select().from(verificationCitations).where(eq(verificationCitations.resultId, result.id)).orderBy(desc(verificationCitations.createdAt)),
   ]);
-  return { ...result, claims, evidence, citations };
+  return { ...result, claims: claims.map(claim => ({ ...claim, citationIds: citations.filter(citation => citation.claimId === claim.id).map(citation => citation.evidenceId) })), evidence, citations };
 }
