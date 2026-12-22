@@ -29,6 +29,8 @@ paths:
                 type: object
                 required: [enabled, metrics, note, readiness]
                 properties:
+                  previewBudgetProbeAvailable:
+                    type: boolean
                   enabled:
                     type: boolean
                   metrics:
@@ -46,6 +48,34 @@ paths:
           description: Authentication required
         "403":
           description: Administrator metrics permission required
+  /admin/verification-budget-probe:
+    post:
+      operationId: probeAdminVerificationBudget
+      security: [{ ClerkSession: [] }]
+      tags: [admin]
+      summary: Explicit approved-preview-only bounded atomic reservation test
+      responses:
+        "200":
+          description: Two accepted concurrent reservations and one denied; four counters expire within 25 hours
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, accepted, denied, temporaryKeys, expiresWithinHours]
+                properties:
+                  status: { type: string }
+                  accepted: { type: integer }
+                  denied: { type: integer }
+                  temporaryKeys: { type: integer }
+                  expiresWithinHours: { type: integer }
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator metrics permission required
+        "404":
+          description: Not the approved preview branch
+        "503":
+          description: Prerequisites or bounded probe failed; inspect before retrying
   /healthz:
     get:
       operationId: healthCheck

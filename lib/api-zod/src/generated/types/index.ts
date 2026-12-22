@@ -48,6 +48,7 @@ export * from './getAdminVerificationUsage200Readiness';
 export * from './healthStatus';
 export * from './listArticlesParams';
 export * from './listArticlesVerdict';
+export * from './probeAdminVerificationBudget200';
 export * from './shareResult';
 export * from './verificationCitation';
 export * from './verificationClaim';

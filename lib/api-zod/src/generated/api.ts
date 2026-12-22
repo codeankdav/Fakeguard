@@ -12,11 +12,24 @@ import * as zod from 'zod';
  * @summary Administrator-only verification usage and nonsecret readiness checks
  */
 export const GetAdminVerificationUsageResponse = zod.object({
+  "previewBudgetProbeAvailable": zod.boolean().optional(),
   "enabled": zod.boolean(),
   "metrics": zod.record(zod.string(), zod.unknown()),
   "estimatedCostUsd": zod.number().nullish(),
   "note": zod.string(),
   "readiness": zod.record(zod.string(), zod.string())
+})
+
+
+/**
+ * @summary Explicit approved-preview-only bounded atomic reservation test
+ */
+export const ProbeAdminVerificationBudgetResponse = zod.object({
+  "status": zod.string(),
+  "accepted": zod.number(),
+  "denied": zod.number(),
+  "temporaryKeys": zod.number(),
+  "expiresWithinHours": zod.number()
 })
 
 

@@ -12,6 +12,8 @@ import { getVerificationUsage } from "../services/verification/operational";
 
 import { verificationConfigurationChecks } from "../services/verification/readiness";
 
+import { previewBudgetProbeAvailable, probePreviewBudget } from "../services/verification/budget-probe";
+
 const router = Router();
 router.use(requireAuth, requireAdmin);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,7 +107,17 @@ router.get("/verification-usage", requirePermission("admin:metrics"), async (req
   const readiness: Record<string, string> = verificationConfigurationChecks();
   Object.assign(readiness, await probePreviewVerificationSchema());
 
-  return res.json({ readiness, enabled: process.env.TRUSTSHIELD_VERIFICATION_ENABLED === "true", metrics: getVerificationUsage(), estimatedCostUsd: null, note: "Measured provider usage and cost are unavailable until live providers are activated." });
+  return res.json({ readiness, previewBudgetProbeAvailable: previewBudgetProbeAvailable(), enabled: process.env.TRUSTSHIELD_VERIFICATION_ENABLED === "true", metrics: getVerificationUsage(), estimatedCostUsd: null, note: "Measured provider usage and cost are unavailable until live providers are activated." });
+});
+
+router.post("/verification-budget-probe", requirePermission("admin:metrics"), async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!previewBudgetProbeAvailable()) return res.status(404).json({ message: "Preview action unavailable." });
+  const readiness = await probePreviewVerificationSchema();
+  if (readiness.databaseIdentityAndTls !== "passed: approved isolated target with strict TLS" || readiness.verificationTables !== "all required tables and columns present") return res.status(503).json({ message: "Preview database prerequisites have not passed." });
+  await recordAdminAuditEvent({ actorUserId: (req as AuthenticatedRequest).userId, action: "admin.verification_budget.probe_requested", outcome: "success" });
+  try { return res.json(await probePreviewBudget()); }
+  catch { return res.status(503).json({ message: "Budget probe did not pass. It may already have run today; inspect before retrying." }); }
 });
 
 router.get("/audit-logs", requirePermission("admin:audit"), async (req, res) => {

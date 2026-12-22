@@ -394,12 +394,21 @@ export type GetAdminVerificationUsage200Metrics = { [key: string]: unknown };
 export type GetAdminVerificationUsage200Readiness = {[key: string]: string};
 
 export type GetAdminVerificationUsage200 = {
+  previewBudgetProbeAvailable?: boolean;
   enabled: boolean;
   metrics: GetAdminVerificationUsage200Metrics;
   /** @nullable */
   estimatedCostUsd?: number | null;
   note: string;
   readiness: GetAdminVerificationUsage200Readiness;
+};
+
+export type ProbeAdminVerificationBudget200 = {
+  status: string;
+  accepted: number;
+  denied: number;
+  temporaryKeys: number;
+  expiresWithinHours: number;
 };
 
 export type GetAdminActivityParams = {

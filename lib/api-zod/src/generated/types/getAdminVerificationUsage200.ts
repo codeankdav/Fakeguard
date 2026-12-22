@@ -9,6 +9,7 @@ import type { GetAdminVerificationUsage200Metrics } from './getAdminVerification
 import type { GetAdminVerificationUsage200Readiness } from './getAdminVerificationUsage200Readiness';
 
 export type GetAdminVerificationUsage200 = {
+  previewBudgetProbeAvailable?: boolean;
   enabled: boolean;
   metrics: GetAdminVerificationUsage200Metrics;
   /** @nullable */

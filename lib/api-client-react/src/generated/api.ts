@@ -35,6 +35,7 @@ import type {
   GetAdminVerificationUsage200,
   HealthStatus,
   ListArticlesParams,
+  ProbeAdminVerificationBudget200,
   VerificationResponse
 } from './api.schemas';
 
@@ -126,6 +127,76 @@ export function useGetAdminVerificationUsage<TData = Awaited<ReturnType<typeof g
 
 
 
+
+export const getProbeAdminVerificationBudgetUrl = () => {
+
+
+
+
+  return `/api/admin/verification-budget-probe`
+}
+
+/**
+ * @summary Explicit approved-preview-only bounded atomic reservation test
+ */
+export const probeAdminVerificationBudget = async ( options?: RequestInit): Promise<ProbeAdminVerificationBudget200> => {
+
+  return customFetch<ProbeAdminVerificationBudget200>(getProbeAdminVerificationBudgetUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getProbeAdminVerificationBudgetMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof probeAdminVerificationBudget>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof probeAdminVerificationBudget>>, TError,void, TContext> => {
+
+const mutationKey = ['probeAdminVerificationBudget'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof probeAdminVerificationBudget>>, void> = () => {
+
+
+          return  probeAdminVerificationBudget(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ProbeAdminVerificationBudgetMutationResult = NonNullable<Awaited<ReturnType<typeof probeAdminVerificationBudget>>>
+
+    export type ProbeAdminVerificationBudgetMutationError = ErrorType<void>
+
+    /**
+ * @summary Explicit approved-preview-only bounded atomic reservation test
+ */
+export const useProbeAdminVerificationBudget = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof probeAdminVerificationBudget>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof probeAdminVerificationBudget>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getProbeAdminVerificationBudgetMutationOptions(options));
+    }
 
 export const getHealthCheckUrl = () => {
 
