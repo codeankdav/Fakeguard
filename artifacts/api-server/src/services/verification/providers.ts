@@ -41,6 +41,8 @@ export class GoogleFactCheckProvider implements FactCheckProvider {
     url.searchParams.set("pageSize", String(Math.min(10, Math.max(1, options.limit ?? 3))));
     url.searchParams.set("key", this.apiKey);
     const body = await providerJson(url.toString(), { method: "GET", headers: { accept: "application/json" } }, options.signal);
+    // Google may omit an empty repeated field in its JSON response.
+    if (Object.keys(body).length === 0) return [];
     return assertArray(body.claims, "claims").flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const claimRecord = item as Record<string, unknown>;
