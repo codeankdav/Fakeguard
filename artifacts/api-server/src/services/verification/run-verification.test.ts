@@ -21,3 +21,19 @@ test('empty claim extraction is an explicit saved outcome',async()=>{
  const empty={chat:{completions:{create:async()=>({choices:[{message:{content:'{"claims":[]}'}}]})}}};
  const result=await runVerification('Opinion',empty,{reserve:async()=>true},{factCheck:{search:async()=>{throw Error('must not search');}}},'test');assert.equal(result.claims.length,0);assert.match(result.summary.text,/No checkable/);
 });
+test('extraction failures retain a safe actionable reason and never search', async () => {
+ for (const [failure, expected] of [
+  [Object.assign(new Error('secret provider body'), {status:429}), /quota.*claim extraction/],
+  [new Error('Verification model output was truncated.'), /truncated.*claim extraction/],
+  [new DOMException('secret timeout body','TimeoutError'), /timed out.*claim extraction/],
+  [new SyntaxError('secret malformed body'), /invalid structured output.*claim extraction/],
+ ] as const) {
+  let searches=0;
+  const result=await runVerification('claim',{chat:{completions:{create:async()=>{throw failure;}}}},{reserve:async()=>true},{factCheck:{search:async()=>{searches++;return [];}}},'test');
+  assert.equal(result.status,'unavailable');assert.match(result.summary.text,expected);assert.doesNotMatch(result.summary.text,/secret/);assert.equal(searches,0);
+ }
+});
+test('budget transport failure is distinguished from model failure',async()=>{
+ const result=await runVerification('claim',client,{reserve:async()=>{throw Error('secret redis body');}},{factCheck:{search:async()=>[]}},'test');
+ assert.match(result.summary.text,/failed during request budget/);assert.doesNotMatch(result.summary.text,/secret/);
+});

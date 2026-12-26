@@ -6,21 +6,38 @@ export function emptyVerification(enabled: boolean, text: string) {
 }
 export async function runVerification(content: string, client: OpenAICompatibleClient, budget: RequestBudget, providers: {search?:SearchProvider;factCheck?:FactCheckProvider}, investigationId: string) {
   let result=emptyVerification(true,'Verification could not complete. No independent conclusion is available.');
+  let stage = 'request budget';
   try {
     if (!providers.search && !providers.factCheck) return emptyVerification(true,'No independent evidence provider is configured.');
     if (!await budget.reserve('extraction',investigationId,4500)) return emptyVerification(true,'Verification request budget is exhausted before claim extraction.');
+    stage = 'claim extraction';
     result.claims=await extractFactualClaims(content,client,{maxClaims:3});
     if (!result.claims.some(c=>c.type==='factual')) return {...result,summary:{...result.summary,text:'No checkable factual claims were extracted; no source search was performed.'}};
+    stage = 'evidence retrieval';
     const collected=await verifyClaims(result.claims,providers,{maxClaims:3,maxSearches:3,maxEvidenceFetches:6,concurrency:2,globalBudget:budget,investigationId});
     result.evidence=collected.evidence;
     if(collected.status==='unavailable') return {...result,summary:{...result.summary,text:collected.limitation}};
     const usable=result.evidence.some(e=>e.status==='retrieved' && e.retrievedPassage);
+    stage = 'adjudication budget';
     if(usable && !await budget.reserve('adjudication',investigationId,5000)) return {...result,summary:{...result.summary,text:'Evidence was retrieved, but the adjudication budget is exhausted. No conclusive finding is available.'}};
+    stage = 'evidence adjudication';
     const adjudicated=await adjudicateEvidence(result.claims,result.evidence,client);
     if(!usable) adjudicated.summary.text=collected.limitation;
     return {...result,status:adjudicated.summary.status,...adjudicated};
   } catch(error) {
-    const text=error instanceof VerificationProviderError ? ({MISSING_CREDENTIAL:'The evidence provider rejected its credential.',QUOTA_EXHAUSTED:'The evidence provider quota is exhausted.',TIMEOUT:'The evidence provider timed out.',INVALID_RESPONSE:'The evidence provider returned an invalid response.',PROVIDER_FAILURE:'The evidence provider request failed.'}[error.code]) : 'Verification could not complete because a budget, extraction, or adjudication stage failed.';
+    const text=error instanceof VerificationProviderError ? ({MISSING_CREDENTIAL:'The evidence provider rejected its credential.',QUOTA_EXHAUSTED:'The evidence provider quota is exhausted.',TIMEOUT:'The evidence provider timed out.',INVALID_RESPONSE:'The evidence provider returned an invalid response.',PROVIDER_FAILURE:'The evidence provider request failed.'}[error.code]) : verificationFailureReason(error, stage);
     return {...result,summary:{...result.summary,text:`${text} No independent conclusion is available.`}};
   }
+}
+
+// Only fixed, allowlisted descriptions reach saved reports; never raw provider errors.
+export function verificationFailureReason(error: unknown, stage: string): string {
+  const failure = error as { status?: number; name?: string; message?: string } | null;
+  if (failure?.status === 429) return `The model provider quota was exhausted during ${stage}.`;
+  if (failure?.status === 401 || failure?.status === 403) return `The model provider rejected access during ${stage}.`;
+  if (failure?.status === 400) return `The model provider rejected the structured request during ${stage}.`;
+  if (failure?.name === 'TimeoutError' || failure?.name === 'AbortError') return `Verification timed out during ${stage}.`;
+  if (failure?.message === 'Verification model output was truncated.') return `The model response was truncated during ${stage}.`;
+  if (failure instanceof SyntaxError || /^Claim extractor returned |^Evidence adjudicator returned /.test(failure?.message ?? '')) return `The model returned invalid structured output during ${stage}.`;
+  return `Verification failed during ${stage}.`;
 }
