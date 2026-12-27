@@ -1,3 +1,4 @@
+import { WikipediaSearchProvider } from './wikipedia.ts';
 import { VerificationProviderError, type FactCheckProvider, type SearchProvider, type SearchResult } from "./types.ts";
 
 const PROVIDER_TIMEOUT_MS = 5_000;
@@ -83,6 +84,8 @@ export function createVerificationProviders(): { search?: SearchProvider; factCh
   if (googleKey) providers.factCheck = new GoogleFactCheckProvider(googleKey);
   const braveKey = process.env.BRAVE_SEARCH_API_KEY?.trim();
   if (process.env.TRUSTSHIELD_BRAVE_ENABLED === "true" && braveKey) providers.search = new BraveSearchProvider(braveKey);
+  // Activation is restricted to the explicitly authorized preview branch.
+  if (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'feature/v1.1-verification' && process.env.TRUSTSHIELD_WIKIPEDIA_ENABLED === 'true' && !providers.search) providers.search = new WikipediaSearchProvider();
   return providers;
 }
 

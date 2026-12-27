@@ -5,6 +5,7 @@ export interface FactualClaim {
   id: string;
   text: string;
   type: ClaimType;
+  searchQuery?: string;
   sourceStart?: number;
   sourceEnd?: number;
 }
