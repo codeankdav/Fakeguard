@@ -14,7 +14,7 @@ export async function runVerification(content: string, client: OpenAICompatibleC
     result.claims=await extractFactualClaims(content,client,{maxClaims:3});
     if (!result.claims.some(c=>c.type==='factual')) return {...result,summary:{...result.summary,text:'No checkable factual claims were extracted; no source search was performed.'}};
     stage = 'evidence retrieval';
-    const collected=await verifyClaims(result.claims,providers,{maxClaims:3,maxSearches:3,maxEvidenceFetches:6,concurrency:2,globalBudget:budget,investigationId});
+    const collected=await verifyClaims(result.claims,providers,{maxClaims:3,maxSearches:3,maxEvidenceFetches:3,concurrency:2,globalBudget:budget,investigationId});
     result.evidence=collected.evidence;
     if(collected.status==='unavailable') return {...result,summary:{...result.summary,text:collected.limitation}};
     const usable=result.evidence.some(e=>e.status==='retrieved' && e.retrievedPassage);

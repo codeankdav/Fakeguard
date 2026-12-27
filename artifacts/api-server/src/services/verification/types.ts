@@ -33,6 +33,8 @@ export interface SearchResult {
   matchedClaim?: string;
   context?: string;
   reviewRating?: string;
+  // Public reference discovery signal, never evidence or a verdict.
+  authorityHint?: "nasa";
 }
 
 export class VerificationProviderError extends Error {
@@ -41,7 +43,8 @@ export class VerificationProviderError extends Error {
 }
 
 export interface SearchProvider {
-  search(query: string, options?: { signal?: AbortSignal; limit?: number }): Promise<SearchResult[]>;
+  search(query: string, options?: { signal?: AbortSignal; limit?: number; claimText?: string }): Promise<SearchResult[]>;
+  searchAuthority?(query: string, options?: { signal?: AbortSignal; claimText?: string }): Promise<SearchResult[]>;
 }
 
 export interface FactCheckProvider {

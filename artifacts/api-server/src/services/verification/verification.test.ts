@@ -142,6 +142,7 @@ test("adjudication regression matrix rejects duplicate-source and fabricated-evi
   const cases = [
     {name:"distinct hosts",outcome:"supported",evidence:[first,second],ids:["a","b"],expected:"supported"},
     {name:"same host, different publisher labels",outcome:"supported",evidence:[first,{...second,sourceUrl:"https://www.one.example/other",publisher:"Different"}],ids:["a","b"],expected:"insufficient_evidence"},
+    {name:"same organization on distinct subdomains",outcome:"supported",evidence:[{...first,sourceUrl:"https://science.example.gov/report"},{...second,sourceUrl:"https://blog.example.gov/other"}],ids:["a","b"],expected:"insufficient_evidence"},
     {name:"forged mixed citation",outcome:"mixed",evidence:[first,second],ids:["invented"],expected:"insufficient_evidence"},
     {name:"wrong claim citation",outcome:"mixed",evidence:[{...first,claimId:"other"}],ids:["a"],expected:"insufficient_evidence"},
     {name:"unavailable passage",outcome:"contradicted",evidence:[first,{...second,retrievedPassage:null}],ids:["a","b"],expected:"insufficient_evidence"},

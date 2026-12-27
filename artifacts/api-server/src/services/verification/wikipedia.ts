@@ -14,35 +14,86 @@ async function wikipediaJson(params: Record<string,string>, signal?: AbortSignal
   if(!body||typeof body!=='object'||body.error)throw Error();return body;
  }catch(error){if(error instanceof VerificationProviderError)throw error;throw new VerificationProviderError('PROVIDER_FAILURE','Public encyclopedia response unavailable.');}
 }
-// Prefer relevant public-institution links discovered in encyclopedia references.
-// These are candidates only; the existing guarded page fetch must retrieve direct evidence.
-function institutionalCandidate(raw: unknown, query: string): { url: string; publisher: string; score: number } | null {
-  if (typeof raw !== 'string' || raw.length > 2000) return null;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname === '/') return null;
-    if (!/\.(gov|gov\.[a-z]{2}|gouv\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(url.hostname)) return null;
-    const keywords = query.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length >= 4);
-    const path = decodeURIComponent(url.pathname).toLowerCase();
-    const overlap = keywords.filter(word => path.includes(word)).length;
-    if (!overlap) return null;
-    const score = overlap * 2 - (/target|planned|schedule|prelaunch|upcoming/.test(path) ? 3 : 0);
-    url.hash = ''; url.search = '';
-    return { url: url.href, publisher: url.hostname, score };
-  } catch { return null; }
+// Rank citations using their title and the nearby text they actually reference.
+// Wikitext is untrusted discovery metadata; only the guarded fetch supplies evidence.
+const STOP_WORDS = new Set(['the','and','from','with','that','was','are','has','have','this','into','were','will','been','for','its','can','only']);
+function terms(text: string): Set<string> {
+  return new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(word => (word.length >= 3 || /^\d+$/.test(word)) && !STOP_WORDS.has(word)).map(word => word.length > 5 && !/^\d+$/.test(word) ? word.slice(0,5) : word));
+}
+function overlap(a: Set<string>, b: Set<string>): number { return [...a].filter(word=>b.has(word)).length; }
+function citationField(ref: string, field: string): string {
+  return ref.match(new RegExp(`(?:^|\\|)\\s*${field}\\s*=\\s*([^|}\\n]+)`, 'i'))?.[1]?.trim() ?? '';
+}
+export function publisherDomain(hostname: string): string {
+  const labels = hostname.toLowerCase().replace(/\.$/, '').split('.');
+  const suffix = labels.slice(-2);
+  const compound = suffix[1]?.length === 2 && ['co','com','gov','gouv','ac','edu','org','net'].includes(suffix[0]);
+  return labels.slice(-(compound ? 3 : 2)).join('.');
+}
+export function rankCitationCandidates(wikitext: string, claim: string): Array<SearchResult & { score: number }> {
+  const expected = terms(claim);
+  const candidates: Array<SearchResult & { score: number }> = [];
+  for (const match of wikitext.matchAll(/<ref\b[^>]*>([\s\S]*?)<\/ref>/gi)) {
+    const ref = match[1];
+    if (ref.length > 10000) continue;
+    const external = ref.match(/\[(https?:\/\/[^\s\]]+)\s+([^\]]+)\]/i);
+    const raw = citationField(ref, 'url') || external?.[1];
+    const title = (citationField(ref, 'title') || external?.[2] || '').replace(/[\[\]{}']/g, '').slice(0,500);
+    if (!raw || !title || /\burl-status\s*=\s*dead\b/i.test(ref)) continue;
+    try {
+      const url = new URL(raw);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port || url.pathname === '/' || raw.length > 2000) continue;
+      if (/\.(pdf|jpg|jpeg|png|zip|mp4)$/i.test(url.pathname) || /(^|\.)(wikipedia\.org|wikimedia\.org|archive\.org)$/.test(url.hostname)) continue;
+      // Upgrade legacy citation links to HTTPS. The guarded fetch still validates every redirect.
+      url.protocol = 'https:'; url.hash = '';
+      const titleOverlap = overlap(expected, terms(title + ' ' + decodeURIComponent(url.pathname)));
+      const context = wikitext.slice(Math.max(0, match.index! - 650), match.index!);
+      const contextOverlap = overlap(expected, terms(context.replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, ' ')));
+      if (titleOverlap < 2 && contextOverlap < Math.min(4, expected.size)) continue;
+      const institutional = /\.(gov|gov\.[a-z]{2}|gouv\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(url.hostname);
+      const planning = /\b(target|planned|schedule|scheduled|prelaunch|upcoming|delay|delayed|postponed|expected)\b/i.test(title);
+      const score = titleOverlap * 4 + contextOverlap * 2 + (institutional ? 3 : 0) - (planning ? 8 : 0);
+      candidates.push({url:url.href,title,publisher:url.hostname,score});
+    } catch { continue; }
+  }
+  return candidates.sort((a,b)=>b.score-a.score);
 }
 export class WikipediaSearchProvider implements SearchProvider {
-  async search(query: string, options: { signal?: AbortSignal; limit?: number } = {}): Promise<SearchResult[]> {
+  async search(query: string, options: { signal?: AbortSignal; limit?: number; claimText?: string } = {}): Promise<SearchResult[]> {
     const limit = Math.min(3, Math.max(1, options.limit ?? 3));
-    const body = await wikipediaJson({action:'query', generator:'search', gsrsearch:query.slice(0,240), gsrlimit:'3', gsrnamespace:'0', prop:'extlinks', ellimit:'100', elprotocol:'https'}, options.signal);
+    const body = await wikipediaJson({action:'query', generator:'search', gsrsearch:query.slice(0,240), gsrlimit:'2', gsrnamespace:'0', prop:'revisions', rvprop:'content', rvslots:'main'}, options.signal);
     const pages = body.query?.pages;
     if (pages === undefined && !body.query) return [];
     if (!Array.isArray(pages)) throw new VerificationProviderError('INVALID_RESPONSE','Invalid public encyclopedia search.');
     const sorted = pages.filter((page: any) => typeof page.title === 'string' && page.title.length <= 240).sort((a: any,b: any)=>(a.index ?? 99)-(b.index ?? 99));
     const wiki: SearchResult[] = sorted.map((page: any)=>({url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'}));
-    const institutions = sorted.flatMap((page: any) => Array.isArray(page.extlinks) ? page.extlinks.map((link: any)=>institutionalCandidate(link.url,query)).filter(Boolean) : []).sort((a: any,b: any)=>b.score-a.score);
-    const unique = [...new Map<string, SearchResult>(institutions.map((item: any) => [item.url, { url: item.url, publisher: item.publisher }])).values()];
-    return (wiki.length ? [wiki[0], ...unique.slice(0, 2), ...wiki.slice(1)] : []).slice(0, limit);
+    const references = sorted.flatMap((page: any) => rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content ?? '',options.claimText ?? query)) as Array<SearchResult & {score:number}>;
+    // Search the agency only when the retrieved pages actually reference it.
+    const referencesNASA = sorted.some((page: any) => /https?:\/\/(?:[a-z0-9-]+\.)*nasa\.gov(?:[/:?#]|$)/i.test(page.revisions?.[0]?.slots?.main?.content ?? ''));
+    references.sort((a,b)=>b.score-a.score);
+    const domains = new Set<string>();
+    const selected = references.filter(reference=>{const domain=publisherDomain(new URL(reference.url).hostname);if(domains.has(domain))return false;domains.add(domain);return true;});
+    return [...selected.slice(0,2), ...wiki].slice(0,limit).map(result=>referencesNASA ? { ...result, authorityHint: 'nasa' } : result);
+  }
+  async searchAuthority(query: string, options: { signal?: AbortSignal; claimText?: string } = {}): Promise<SearchResult[]> {
+    const year = options.claimText?.match(/\b(?:19|20)\d{2}\b/)?.[0];
+    const topic = query.replace(/\b\d{1,2}\s+(?=January|February|March|April|May|June|July|August|September|October|November|December)/gi,' ').replace(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2}\b)?/gi,' ').replace(/\b(?:19|20)\d{2}\b/g,' ').replace(/\s+/g,' ').trim();
+    const url = new URL('https://www.nasa.gov/wp-json/wp/v2/search');
+    url.searchParams.set('search',`${topic}${year ? ` ${year}` : ''}`.slice(0,240));
+    url.searchParams.set('per_page','4');
+    const response = await fetch(url,{redirect:'error',headers:{accept:'application/json','user-agent':'TrustShield/1.1 (https://github.com/codeankdav/Fakeguard)'},signal:options.signal ? AbortSignal.any([options.signal,AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000)});
+    if(!response.ok || !response.body) throw new VerificationProviderError('PROVIDER_FAILURE','Public agency search unavailable.');
+    const reader=response.body.getReader(); const chunks:Uint8Array[]=[]; let size=0;
+    try { while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>128000){await reader.cancel();throw new VerificationProviderError('INVALID_RESPONSE','Public agency search too large.');}chunks.push(part.value);} } finally{reader.releaseLock();}
+    const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if(!Array.isArray(data))throw new VerificationProviderError('INVALID_RESPONSE','Invalid public agency search.');
+    const keywords=terms(query);
+    return data.slice(0,4).flatMap((item:any,index:number)=>{
+      try { const source=new URL(item.url);if(source.protocol!=='https:' || source.hostname!=='www.nasa.gov' || source.port || source.username || source.password || source.pathname==='/' || typeof item.title!=='string')return [];
+        const title=item.title.slice(0,500); const planning=/\b(celebrate|invites?|readiness|rolls?|target|planned|scheduled|delay|upcoming|update)\b/i.test(title);
+        return [{url:source.href,title,publisher:'NASA',score:overlap(keywords,terms(title))*2-index-(planning?12:0)}];
+      }catch{return [];}
+    }).sort((a:any,b:any)=>b.score-a.score).slice(0,2);
   }
 }
 export function wikipediaTitle(url:string):string|null{
@@ -50,10 +101,10 @@ export function wikipediaTitle(url:string):string|null{
 }
 export async function fetchWikipediaText(url:string,signal?:AbortSignal):Promise<{url:string;contentType:string;body:string}>{
  const title=wikipediaTitle(url);if(!title)throw Error('Invalid encyclopedia title.');
- const body=await wikipediaJson({action:'query',prop:'extracts',titles:title,explaintext:'1',exchars:'30000',redirects:'1'},signal);
+ const body=await wikipediaJson({action:'query',prop:'extracts',titles:title,explaintext:'1',redirects:'1'},signal);
  const pages=body.query?.pages;
  if(!Array.isArray(pages)||pages.length!==1||typeof pages[0].extract!=='string'||typeof pages[0].title!=='string'||pages[0].missing)throw Error('Encyclopedia passage unavailable.');
  const sourceUrl=`https://en.wikipedia.org/wiki/${encodeURIComponent(pages[0].title.replaceAll(' ','_'))}`;
  if(!wikipediaTitle(sourceUrl))throw Error('Invalid encyclopedia source.');
- return {url:sourceUrl,contentType:'text/plain',body:pages[0].extract.slice(0,30000)};
+ return {url:sourceUrl,contentType:'text/plain',body:pages[0].extract.slice(0,200000)};
 }

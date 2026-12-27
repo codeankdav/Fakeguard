@@ -10,7 +10,7 @@ function metadata($: CheerioAPI, selector: string): string | undefined { const v
 function removeNonContent($: CheerioAPI): void { $("script, style, noscript, template, nav, header, footer, aside, form, dialog, iframe, svg").remove(); $("[hidden], [aria-hidden='true'], [style*='display:none'], [style*='visibility:hidden']").remove(); $("[class*='advert'], [class*='sponsor'], [id*='advert'], [id*='sponsor'], [class*='cookie'], [id*='cookie']").remove(); }
 function candidateScore($: CheerioAPI, element: any): number { const node = $(element); const paragraphs = node.find("p").filter((_index, p) => cleanText($(p).text()).length >= 40).length; return Math.min(cleanText(node.text()).length, 20_000) + paragraphs * 1_000 - node.find("a").length * 100; }
 export function pathnameLooksLikeHomepage(url?: string): boolean { if (!url) return false; try { const path = new URL(url).pathname.replace(/\/+$/, ""); return path === "" || /^\/(home|index)(?:\.[a-z]+)?$/i.test(path); } catch { return false; } }
-export function extractArticleDocument(body: string, sourceUrl?: string): ArticleDocument {
+export function extractArticleDocument(body: string, sourceUrl?: string, maxChars = MAX_TEXT_CHARS): ArticleDocument {
   if (!body || body.trim().length < 50) throw new ArticleExtractionError("ARTICLE_EXTRACTION_FAILED", "The page did not contain readable HTML.");
   const $ = load(body); const title = metadata($, "meta[property='og:title']") ?? metadata($, "h1") ?? metadata($, "title"); removeNonContent($);
   const rawText = cleanText($("body").text());
@@ -25,6 +25,6 @@ export function extractArticleDocument(body: string, sourceUrl?: string): Articl
     if (REJECTION_PATTERNS.some((pattern) => pattern.test(rawText))) throw new ArticleExtractionError("PAYWALL_OR_CONSENT", "This page requires sign-in, consent, or a subscription before its article can be read.");
     throw new ArticleExtractionError("INSUFFICIENT_ARTICLE_CONTENT", "The page did not contain enough readable article content to analyze.");
   }
-  return { text: text.slice(0, MAX_TEXT_CHARS), title, publisher: metadata($, "meta[property='og:site_name']") ?? metadata($, "meta[name='application-name']"), author: metadata($, "meta[name='author']") ?? metadata($, "[rel='author']"), publishedAt: metadata($, "meta[property='article:published_time']") ?? metadata($, "time[datetime]"), canonicalUrl: metadata($, "link[rel='canonical']"), contentType: "article", paragraphCount: paragraphs.length };
+  return { text: text.slice(0, Math.min(200_000, maxChars)), title, publisher: metadata($, "meta[property='og:site_name']") ?? metadata($, "meta[name='application-name']"), author: metadata($, "meta[name='author']") ?? metadata($, "[rel='author']"), publishedAt: metadata($, "meta[property='article:published_time']") ?? metadata($, "time[datetime]"), canonicalUrl: metadata($, "link[rel='canonical']"), contentType: "article", paragraphCount: paragraphs.length };
 }
-export function extractReadableArticleText(body: string, sourceUrl?: string): string { return extractArticleDocument(body, sourceUrl).text; }
+export function extractReadableArticleText(body: string, sourceUrl?: string, maxChars = MAX_TEXT_CHARS): string { return extractArticleDocument(body, sourceUrl, maxChars).text; }

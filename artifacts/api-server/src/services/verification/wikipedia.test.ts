@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WikipediaSearchProvider,fetchWikipediaText,wikipediaTitle} from './wikipedia.ts';
+import {WikipediaSearchProvider,fetchWikipediaText,wikipediaTitle,rankCitationCandidates} from './wikipedia.ts';
 import {selectRelevantPassage,verifyClaims} from './verification.service.ts';
 import {createVerificationProviders} from './providers.ts';
 test('encyclopedia uses fixed endpoint and bounded results; passages come from fetched page',async()=>{
  const original=globalThis.fetch;let calls=0;
  globalThis.fetch=async(input,init)=>{
   const url=new URL(String(input));assert.equal(url.origin,'https://en.wikipedia.org');assert.equal(url.pathname,'/w/api.php');assert.equal(init?.redirect,'error');calls++;
-  return new Response(JSON.stringify(url.searchParams.has('gsrsearch')?{query:{pages:[{title:'Ocean exploration',index:1,extlinks:[{url:'https://example.gov/ocean-exploration'},{url:'https://example.gov.evil.test/ocean-exploration'},{url:'https://example.gov/unrelated'}]}]}}:{query:{pages:[{title:'Ocean exploration',extract:'Actual public encyclopedia passage.'}]}}));
+  return new Response(JSON.stringify(url.searchParams.has('gsrsearch')?{query:{pages:[{title:'Ocean exploration',index:1,revisions:[{slots:{main:{content:'Ocean exploration results. <ref>{{cite web |url=https://example.gov/ocean-exploration |title=Ocean exploration results}}</ref><ref>{{cite web |url=https://example.gov/unrelated |title=Unrelated}}</ref>'}}}]}]}}:{query:{pages:[{title:'Ocean exploration',extract:'Actual public encyclopedia passage.'}]}}));
  };
- try{const results=await new WikipediaSearchProvider().search('Ocean exploration');assert.equal(results[0].url,'https://en.wikipedia.org/wiki/Ocean_exploration');assert.equal(results[1].url,'https://example.gov/ocean-exploration');assert.equal(results.length,2);const page=await fetchWikipediaText(results[0].url);assert.equal(page.body,'Actual public encyclopedia passage.');assert.equal(calls,2);}finally{globalThis.fetch=original;}
+ try{const results=await new WikipediaSearchProvider().search('Ocean exploration');assert.equal(results[0].url,'https://example.gov/ocean-exploration');assert.equal(results[1].url,'https://en.wikipedia.org/wiki/Ocean_exploration');assert.equal(results.length,2);const page=await fetchWikipediaText(results[1].url);assert.equal(page.body,'Actual public encyclopedia passage.');assert.equal(calls,2);}finally{globalThis.fetch=original;}
 });
 test('invalid encyclopedia destinations and namespace pages never fetch',async()=>{
  for(const url of ['http://en.wikipedia.org/wiki/Earth','https://en.wikipedia.org.evil.test/wiki/Earth','https://user@en.wikipedia.org/wiki/Earth','https://en.wikipedia.org/wiki/Special:Random','https://127.0.0.1/wiki/Earth']){assert.equal(wikipediaTitle(url),null);await assert.rejects(()=>fetchWikipediaText(url));}
@@ -27,4 +27,26 @@ test('new provider stays off outside the approved preview branch',()=>{
 test('search cap applies across providers and one provider failure does not discard another result',async()=>{
  const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';let calls=0;
  try{const result=await verifyClaims([1,2,3].map(i=>({id:String(i),text:'Public claim',type:'factual' as const})),{search:{search:async()=>{calls++;return [];}},factCheck:{search:async()=>{calls++;throw Error('offline');}}},{maxSearches:3,globalBudget:{reserve:async()=>true}});assert.equal(calls,3);assert.equal(result.status,'insufficient_evidence');}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
+});
+
+
+test('contextual citation ranking prefers relevant completed events and drops dead links',()=>{
+ const text='A probe landed at the observatory on 12 March 2010. <ref>{{cite web |url=https://agency.gov/landing |title=Probe lands at observatory on 12 March 2010}}</ref><ref>{{cite web |url=https://agency.gov/plan |title=Planned probe observatory landing}}</ref><ref>{{cite web |url=https://example.org/dead |title=Probe lands at observatory |url-status=dead}}</ref>';
+ const results=rankCitationCandidates(text,'Probe landed at the observatory on 12 March 2010.');
+ assert.equal(results[0].url,'https://agency.gov/landing');
+ assert.ok(!results.some(item=>item.url.endsWith('/dead')));
+});
+
+test('public agency lookup uses fixed HTTPS endpoint and rejects non-agency results',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));assert.equal(url.origin,'https://www.nasa.gov');assert.equal(url.pathname,'/wp-json/wp/v2/search');assert.equal(init?.redirect,'error');assert.equal(url.searchParams.get('search'),'probe landing 2010');
+  return new Response(JSON.stringify([{title:'Probe landing',url:'https://www.nasa.gov/mission/report/'},{title:'External',url:'https://nasa.gov.evil.test/report'}]));
+ };
+ try{const results=await new WikipediaSearchProvider().searchAuthority('probe landing',{claimText:'Probe landed in 2010'});assert.deepEqual(results.map(r=>r.url),['https://www.nasa.gov/mission/report/']);}finally{globalThis.fetch=original;}
+});
+
+test('agency search is charged to the shared cap and reserves direct plus distinct evidence',async()=>{
+ const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const kinds:string[]=[];let authorityCalls=0;
+ try{const result=await verifyClaims([{id:'c',text:'Public claim',type:'factual'}],{search:{search:async()=>[{url:'https://en.wikipedia.org/wiki/Public_claim',authorityHint:'nasa'},{url:'https://example.org/review'}],searchAuthority:async()=>{authorityCalls++;return [{url:'https://www.nasa.gov/report'}];}},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Real fixture passage for public claim.'})});assert.equal(authorityCalls,1);assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.equal(result.evidence.length,3);assert.ok(result.evidence.some(e=>e.independentSourceKey==='nasa.gov'));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
 });
