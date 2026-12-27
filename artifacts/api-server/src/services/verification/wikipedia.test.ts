@@ -7,9 +7,9 @@ test('encyclopedia uses fixed endpoint and bounded results; passages come from f
  const original=globalThis.fetch;let calls=0;
  globalThis.fetch=async(input,init)=>{
   const url=new URL(String(input));assert.equal(url.origin,'https://en.wikipedia.org');assert.equal(url.pathname,'/w/api.php');assert.equal(init?.redirect,'error');calls++;
-  return new Response(JSON.stringify(url.searchParams.has('srsearch')?{query:{search:[{title:'Ocean exploration'}]}}:{query:{pages:[{title:'Ocean exploration',extract:'Actual public encyclopedia passage.'}]}}));
+  return new Response(JSON.stringify(url.searchParams.has('gsrsearch')?{query:{pages:[{title:'Ocean exploration',index:1,extlinks:[{url:'https://example.gov/ocean-exploration'},{url:'https://example.gov.evil.test/ocean-exploration'},{url:'https://example.gov/unrelated'}]}]}}:{query:{pages:[{title:'Ocean exploration',extract:'Actual public encyclopedia passage.'}]}}));
  };
- try{const results=await new WikipediaSearchProvider().search('Ocean exploration');assert.equal(results[0].url,'https://en.wikipedia.org/wiki/Ocean_exploration');const page=await fetchWikipediaText(results[0].url);assert.equal(page.body,'Actual public encyclopedia passage.');assert.equal(calls,2);}finally{globalThis.fetch=original;}
+ try{const results=await new WikipediaSearchProvider().search('Ocean exploration');assert.equal(results[0].url,'https://en.wikipedia.org/wiki/Ocean_exploration');assert.equal(results[1].url,'https://example.gov/ocean-exploration');assert.equal(results.length,2);const page=await fetchWikipediaText(results[0].url);assert.equal(page.body,'Actual public encyclopedia passage.');assert.equal(calls,2);}finally{globalThis.fetch=original;}
 });
 test('invalid encyclopedia destinations and namespace pages never fetch',async()=>{
  for(const url of ['http://en.wikipedia.org/wiki/Earth','https://en.wikipedia.org.evil.test/wiki/Earth','https://user@en.wikipedia.org/wiki/Earth','https://en.wikipedia.org/wiki/Special:Random','https://127.0.0.1/wiki/Earth']){assert.equal(wikipediaTitle(url),null);await assert.rejects(()=>fetchWikipediaText(url));}

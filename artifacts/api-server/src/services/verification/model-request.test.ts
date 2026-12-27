@@ -5,7 +5,7 @@ test('GPT-OSS extraction limits reasoning without increasing tokens or accepting
  const old=process.env.GROQ_MODEL; process.env.GROQ_MODEL='openai/gpt-oss-120b';
  try {
   const client={chat:{completions:{create:async(params:Record<string,unknown>)=>{
-   assert.equal(params.reasoning_effort,'low');assert.equal(params.include_reasoning,false);assert.equal(params.max_tokens,500);
+   assert.equal(params.reasoning_effort,'low');assert.equal(params.include_reasoning,false);assert.equal(params.max_tokens,500);assert.equal((params.response_format as any).type,"json_schema");assert.equal((params.response_format as any).json_schema.strict,true);assert.deepEqual((params.response_format as any).json_schema.schema.required,["claims"]);
    return {choices:[{finish_reason:'length',message:{content:'{"claims":[]}'}}]};
   }}}};
   await assert.rejects(()=>extractFactualClaims('public claim',client),/truncated/);
@@ -15,7 +15,7 @@ test('other models omit GPT-OSS options and adjudication supplies the required r
  const old=process.env.GROQ_MODEL;process.env.GROQ_MODEL='other-model';
  try {
   const client={chat:{completions:{create:async(params:Record<string,unknown>)=>{
-   assert.equal(params.reasoning_effort,undefined);assert.equal(params.max_tokens,700);
+   assert.equal(params.reasoning_effort,undefined);assert.equal(params.max_tokens,700);assert.deepEqual(params.response_format,{type:"json_object"});
    assert.match(JSON.stringify(params.messages),/assessments.*claimId,outcome,citationIds,rationale/);
    return {choices:[{message:{content:'{"assessments":[]}'}}]};
   }}}};
