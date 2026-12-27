@@ -79,7 +79,10 @@ export class WikipediaSearchProvider implements SearchProvider {
     const year = options.claimText?.match(/\b(?:19|20)\d{2}\b/)?.[0];
     const topic = query.replace(/\b\d{1,2}\s+(?=January|February|March|April|May|June|July|August|September|October|November|December)/gi,' ').replace(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2}\b)?/gi,' ').replace(/\b(?:19|20)\d{2}\b/g,' ').replace(/\s+/g,' ').trim();
     const url = new URL('https://www.nasa.gov/wp-json/wp/v2/search');
-    url.searchParams.set('search',`${topic}${year ? ` ${year}` : ''}`.slice(0,240));
+    // Undated claims need their qualifiers (such as viewing conditions or negation).
+    // For dated events, the topic and year avoid over-constraining the website search.
+    const agencyQuery = year ? `${topic} ${year}` : options.claimText || topic;
+    url.searchParams.set('search',agencyQuery.slice(0,240));
     url.searchParams.set('per_page','4');
     const response = await fetch(url,{redirect:'error',headers:{accept:'application/json','user-agent':'TrustShield/1.1 (https://github.com/codeankdav/Fakeguard)'},signal:options.signal ? AbortSignal.any([options.signal,AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000)});
     if(!response.ok || !response.body) throw new VerificationProviderError('PROVIDER_FAILURE','Public agency search unavailable.');

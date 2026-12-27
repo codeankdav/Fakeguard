@@ -50,3 +50,10 @@ test('agency search is charged to the shared cap and reserves direct plus distin
  const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const kinds:string[]=[];let authorityCalls=0;
  try{const result=await verifyClaims([{id:'c',text:'Public claim',type:'factual'}],{search:{search:async()=>[{url:'https://en.wikipedia.org/wiki/Public_claim',authorityHint:'nasa'},{url:'https://example.org/review'}],searchAuthority:async()=>{authorityCalls++;return [{url:'https://www.nasa.gov/report'}];}},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Real fixture passage for public claim.'})});assert.equal(authorityCalls,1);assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.equal(result.evidence.length,3);assert.ok(result.evidence.some(e=>e.independentSourceKey==='nasa.gov'));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
 });
+
+
+test('undated agency lookup retains the qualifiers of the sanitized claim',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async(input)=>{const url=new URL(String(input));assert.equal(url.searchParams.get('search'),'The observation is visible without magnification.');return new Response('[]');};
+ try{await new WikipediaSearchProvider().searchAuthority('observation visible',{claimText:'The observation is visible without magnification.'});}finally{globalThis.fetch=original;}
+});
