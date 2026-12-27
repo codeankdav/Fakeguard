@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { RequestBudget } from "./types.ts";
 import { requireRedisNamespaceForVerification } from "../../lib/redis-namespace.ts";
 
@@ -27,6 +27,10 @@ export class UpstashVerificationBudget implements RequestBudget {
     return data[0].result === 1;
   }
 }
+
+// Logger request IDs can repeat after a serverless cold start. Allocate once per report,
+// then reuse this identifier for every reservation in that report.
+export function createVerificationInvestigationId(): string { return randomUUID(); }
 
 export function createVerificationBudget(): UpstashVerificationBudget | null {
   if (process.env.VERIFICATION_BUDGET_ATOMIC !== "true") return null;

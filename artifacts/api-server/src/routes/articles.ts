@@ -16,7 +16,7 @@ import { isVerificationEnabled } from "../services/verification/verification.ser
 import { createVerificationProviders } from "../services/verification/providers";
 import { getVerificationForOwner, persistVerificationResult } from "../services/verification/persistence.service";
 import { runVerification } from "../services/verification/run-verification";
-import { createVerificationBudget } from "../services/verification/budget";
+import { createVerificationBudget, createVerificationInvestigationId } from "../services/verification/budget";
 import { ArticleExtractionError } from "../services/inference/url-html-extraction";
 import {
   extractArticleTextFromUrl,
@@ -222,7 +222,7 @@ router.post("/", requireAuth, async (req: any, res) => {
       const verificationKey = process.env.GROQ_API_KEY?.trim();
       const verificationBudget = createVerificationBudget();
       verification = verificationKey && verificationBudget
-        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), String(req.id ?? `${req.userId}:${Date.now()}`))
+        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), createVerificationInvestigationId())
         : { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification is enabled but its provider credential or atomic budget is unavailable." } };
     } catch {
       verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification configuration is incomplete. No source search was performed." } };

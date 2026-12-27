@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { UpstashVerificationBudget } from "./budget.ts";
+import { UpstashVerificationBudget, createVerificationInvestigationId } from "./budget.ts";
 
 process.env.TRUSTSHIELD_REDIS_NAMESPACE = "test-v11";
 
@@ -35,4 +35,28 @@ test("Upstash budget fails closed when Redis is unavailable or malformed", async
   globalThis.fetch = async () => new Response(JSON.stringify([{ error: "ERR" }]), { status: 200 });
   try { await assert.rejects(() => new UpstashVerificationBudget("https://redis.example", "synthetic").reserve("evidence", "investigation", 10), /invalid/); }
   finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("distinct reports isolate reservation keys while all stages share the daily cap", async () => {
+  const originalFetch = globalThis.fetch;
+  const payloads: any[] = [];
+  globalThis.fetch = async (_input, init) => {
+    payloads.push(JSON.parse(String(init?.body))[0]);
+    return new Response(JSON.stringify([{ result: 1 }]));
+  };
+  try {
+    const first = new UpstashVerificationBudget("https://redis.example", "synthetic");
+    const coldStart = new UpstashVerificationBudget("https://redis.example", "synthetic");
+    const reportA = createVerificationInvestigationId();
+    const reportB = createVerificationInvestigationId();
+    await first.reserve("extraction", reportA, 4500);
+    await first.reserve("adjudication", reportA, 5000);
+    await coldStart.reserve("extraction", reportB, 4500);
+    assert.notEqual(reportA, reportB);
+    assert.deepEqual(payloads[0].slice(3,5), payloads[2].slice(3,5));
+    assert.deepEqual(payloads[0].slice(5,7), payloads[1].slice(5,7));
+    assert.notDeepEqual(payloads[0].slice(5,7), payloads[2].slice(5,7));
+    assert.deepEqual(payloads[2].slice(-5), ["500", "250000", "8", "12000", "90000"]);
+  } finally { globalThis.fetch = originalFetch; }
 });
