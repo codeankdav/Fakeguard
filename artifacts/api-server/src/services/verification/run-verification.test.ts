@@ -37,3 +37,8 @@ test('budget transport failure is distinguished from model failure',async()=>{
  const result=await runVerification('claim',client,{reserve:async()=>{throw Error('secret redis body');}},{factCheck:{search:async()=>[]}},'test');
  assert.match(result.summary.text,/failed during request budget/);assert.doesNotMatch(result.summary.text,/secret/);
 });
+
+test('adjudication capacity is reserved before evidence requests and honors a denial',async()=>{
+ process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const reserved:string[]=[];let searches=0;
+ try{const result=await runVerification('Earth is flat',client,{reserve:async kind=>{reserved.push(kind);return kind!=='adjudication';}},{factCheck:{search:async()=>{searches++;return [];}}},'test');assert.deepEqual(reserved,['extraction','adjudication']);assert.equal(searches,0);assert.match(result.summary.text,/budget is exhausted before evidence retrieval/);}finally{delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;}
+});

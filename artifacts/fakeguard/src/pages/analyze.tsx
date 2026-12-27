@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
+import { useAuth } from "@clerk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAnalyzeArticle } from "@workspace/api-client-react";
 import { ArrowUpRight, FileText, Link2, Image, Mic, Video, LoaderCircle, LockKeyhole, ShieldCheck } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -22,6 +24,8 @@ function readableAnalysisError(error: any): string {
 
 export default function Analyze() {
   const [, setLocation] = useLocation();
+  const { userId } = useAuth();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const reduce = useReducedMotion();
   const [mode, setMode] = useState<"url" | "text">("url");
@@ -29,7 +33,10 @@ export default function Analyze() {
   const [content, setContent] = useState("");
   const [title, setTitle] = useState("");
   const analyze = useAnalyzeArticle({ mutation: {
-    onSuccess: (record) => setLocation(`/articles/${record.id}`),
+    onSuccess: (record) => {
+      void queryClient.invalidateQueries({ queryKey: ["v1-articles", userId ?? "guest"] });
+      setLocation(`/articles/${record.id}`);
+    },
     onError: (error: any) => toast({ title: (error?.data ?? error?.response?.data)?.code === "HOMEPAGE_NOT_ARTICLE" ? "Use an individual article link" : "Analysis unavailable", description: readableAnalysisError(error), variant: (error?.data ?? error?.response?.data)?.code === "HOMEPAGE_NOT_ARTICLE" ? "default" : "destructive" }),
   } });
   const submit = (event: FormEvent) => {

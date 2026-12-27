@@ -52,7 +52,7 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
       if (titleOverlap < 2 && contextOverlap < Math.min(4, expected.size)) continue;
       const institutional = /\.(gov|gov\.[a-z]{2}|gouv\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(url.hostname);
       const planning = /\b(target|planned|schedule|scheduled|prelaunch|upcoming|delay|delayed|postponed|expected)\b/i.test(title);
-      const score = titleOverlap * 4 + contextOverlap * 2 + (institutional ? 3 : 0) - (planning ? 8 : 0);
+      const score = titleOverlap * 4 + contextOverlap * 2 + (institutional ? 6 : 0) - (planning ? 8 : 0);
       candidates.push({url:url.href,title,publisher:url.hostname,score});
     } catch { continue; }
   }
@@ -85,7 +85,7 @@ export class WikipediaSearchProvider implements SearchProvider {
     const wiki: SearchResult[] = sorted.map((page: any)=>({url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'}));
     const references = sorted.flatMap((page: any) => rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content ?? '',options.claimText ?? query)) as Array<SearchResult & {score:number}>;
     // Search the agency only when the retrieved pages actually reference it.
-    const referencesNASA = sorted.some((page: any) => /https?:\/\/(?:[a-z0-9-]+\.)*nasa\.gov(?:[/:?#]|$)/i.test(page.revisions?.[0]?.slots?.main?.content ?? ''));
+    const referencesNASA = references.some(reference => publisherDomain(new URL(reference.url).hostname) === "nasa.gov" && overlap(terms(options.claimText ?? query), terms(reference.title ?? "")) >= 2);
     references.sort((a,b)=>b.score-a.score);
     const domains = new Set<string>();
     const selected = references.filter(reference=>{const domain=publisherDomain(new URL(reference.url).hostname);if(domains.has(domain))return false;domains.add(domain);return true;});

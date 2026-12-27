@@ -84,3 +84,9 @@ test('encyclopedia passages exclude back matter while retaining later substantiv
 test("subject fallback skips leading generic ordinal and descriptive words", () => {
   assert.equal(subjectQuery("first modern Olympic Games 1896", "The first modern Olympic Games took place in 1896."), "Olympic Games");
 });
+
+test('unrelated agency links do not trigger an agency search',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({query:{pages:[{title:'Quartz',revisions:[{slots:{main:{content:'Quartz mineral hardness. <ref>{{cite web |url=https://example.org/quartz |title=Quartz mineral hardness}}</ref>\nOther topic. <ref>{{cite web |url=https://www.nasa.gov/unrelated |title=Space observations}}</ref>'}}}]}]}}));
+ try{const result=await new WikipediaSearchProvider().search('quartz mineral hardness',{claimText:'Quartz mineral hardness is measured on a scale.'});assert.ok(!result.some(r=>r.authorityHint==='nasa'));}finally{globalThis.fetch=original;}
+});

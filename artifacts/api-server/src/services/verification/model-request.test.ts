@@ -37,3 +37,11 @@ test('extraction uses compact schema and only derives offsets from actual source
   assert.equal(extracted[0].sourceStart,0);assert.equal(extracted[0].sourceEnd,20);assert.equal(extracted[1].sourceStart,undefined);
  }finally{if(old===undefined)delete process.env.GROQ_MODEL;else process.env.GROQ_MODEL=old;}
 });
+
+test('a short dependent conclusion remains one verbatim claim even when the model splits it', async () => {
+ const source = 'The river crosses two regions, so it must be the longest river in the nation.';
+ const client={chat:{completions:{create:async()=>({choices:[{message:{content:JSON.stringify({claims:[{text:'The river crosses two regions',type:'factual',searchQuery:'river crosses regions'},{text:'It is the longest river in the nation',type:'factual',searchQuery:'longest river nation'}]})}}]})}}};
+ const claims=await extractFactualClaims(source,client);
+ assert.equal(claims.length,1);assert.equal(claims[0].text,source);assert.equal(claims[0].sourceEnd,source.length);
+ assert.match(claims[0].searchQuery??'',/longest river/);
+});

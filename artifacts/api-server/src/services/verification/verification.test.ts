@@ -171,3 +171,13 @@ test("blocked evidence pages are never accepted as retrieved corroboration", asy
     assert.equal(result.evidence[0].retrievedPassage,null);
   } finally { delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED; }
 });
+
+test('opposed decisive subclaims summarize as mixed', async () => {
+  const claims = [{id:'a',text:'First factual statement',type:'factual' as const},{id:'b',text:'Second factual statement',type:'factual' as const}];
+  const evidence = claims.flatMap(claim => ['one.example','two.example'].map((domain,index) => ({id:`${claim.id}${index}`,claimId:claim.id,sourceUrl:`https://${domain}/record`,retrievedAt:new Date().toISOString(),retrievedPassage:'Source passage fixture.',status:'retrieved' as const,independentSourceKey:domain})));
+  const client={chat:{completions:{create:async()=>({choices:[{message:{content:JSON.stringify({assessments:[{claimId:'a',outcome:'supported',citationIds:['a0','a1'],rationale:'First claim supported.'},{claimId:'b',outcome:'contradicted',citationIds:['b0','b1'],rationale:'Second claim contradicted.'}]})}}]})}}};
+  const result=await adjudicateEvidence(claims,evidence,client);
+  assert.equal(result.summary.status,'mixed');
+  assert.equal(result.summary.counts.supported,1);
+  assert.equal(result.summary.counts.contradicted,1);
+});

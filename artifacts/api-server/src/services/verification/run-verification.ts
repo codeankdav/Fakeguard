@@ -13,13 +13,14 @@ export async function runVerification(content: string, client: OpenAICompatibleC
     stage = 'claim extraction';
     result.claims=await extractFactualClaims(content,client,{maxClaims:3});
     if (!result.claims.some(c=>c.type==='factual')) return {...result,summary:{...result.summary,text:'No checkable factual claims were extracted; no source search was performed.'}};
+    // Hold capacity for adjudication before spending the remaining report budget.
+    stage = 'adjudication budget';
+    if (!await budget.reserve('adjudication',investigationId,5000)) return {...result,summary:{...result.summary,text:'The verification budget is exhausted before evidence retrieval. No conclusive finding is available.'}};
     stage = 'evidence retrieval';
     const collected=await verifyClaims(result.claims,providers,{maxClaims:3,maxSearches:3,maxEvidenceFetches:3,concurrency:2,globalBudget:budget,investigationId});
     result.evidence=collected.evidence;
     if(collected.status==='unavailable') return {...result,summary:{...result.summary,text:collected.limitation}};
     const usable=result.evidence.some(e=>e.status==='retrieved' && e.retrievedPassage);
-    stage = 'adjudication budget';
-    if(usable && !await budget.reserve('adjudication',investigationId,5000)) return {...result,summary:{...result.summary,text:'Evidence was retrieved, but the adjudication budget is exhausted. No conclusive finding is available.'}};
     stage = 'evidence adjudication';
     const adjudicated=await adjudicateEvidence(result.claims,result.evidence,client);
     if(!usable) adjudicated.summary.text=collected.limitation;
