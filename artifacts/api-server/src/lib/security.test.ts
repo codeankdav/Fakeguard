@@ -141,3 +141,19 @@ test("UpstashRedisRateLimitStore executes atomic EVAL and handles malformed/erro
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Preview CORS trusts only exact platform-provided deployment and branch origins", async () => {
+  const env = { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_URL: "trustshield-test.vercel.app", VERCEL_BRANCH_URL: "trustshield-git-feature.vercel.app" };
+  const opts = createCorsOptions(parseAllowedOrigins("", "production", env));
+  for (const host of [env.VERCEL_URL, env.VERCEL_BRANCH_URL]) {
+    assert.equal((await checkCorsOrigin(opts, `https://${host}`)).allowed, true);
+  }
+  for (const origin of ["https://unrelated.vercel.app", "https://trustshield-test.vercel.app.evil.example", "http://trustshield-test.vercel.app", "null"]) {
+    assert.equal((await checkCorsOrigin(opts, origin)).allowed, false);
+  }
+  const production = createCorsOptions(parseAllowedOrigins("", "production", {...env, VERCEL_ENV: "production"}));
+  assert.equal((await checkCorsOrigin(production, `https://${env.VERCEL_URL}`)).allowed, false);
+  const malformed = parseAllowedOrigins("", "production", {...env, VERCEL_URL: "evil.example", VERCEL_BRANCH_URL: "user@trustshield.vercel.app"});
+  assert.equal(malformed.has("https://evil.example"), false);
+  assert.equal(malformed.has("https://trustshield.vercel.app"), false);
+});

@@ -58,14 +58,30 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
   }
   return candidates.sort((a,b)=>b.score-a.score);
 }
+// Preserve an initial entity phrase instead of querying a generic fact descriptor.
+// This is only used for one additional bounded public search, with no expected answer supplied.
+export function subjectQuery(query: string, claim: string): string {
+  const words=query.trim().split(/\s+/).filter(word => word && !/^(?:first|second|third|largest|smallest|modern|former|latest|most|new|the|a|an)$/i.test(word)).slice(0,3);
+  if (!words.length) return '';
+  let result=words[0];
+  for (const word of words.slice(1)) {
+    const phrase=`${result} ${word}`;
+    if (!claim.toLowerCase().includes(phrase.toLowerCase()) || !/^[A-Z0-9]/.test(word)) break;
+    result=phrase;
+  }
+  return result.slice(0,120);
+}
+function searchPages(body:any): any[] {
+  const pages=body.query?.pages;
+  if (pages===undefined && !body.query) return [];
+  if (!Array.isArray(pages)) throw new VerificationProviderError('INVALID_RESPONSE','Invalid public encyclopedia search.');
+  return pages.filter((page:any)=>typeof page.title==='string' && page.title.length<=240 && !page.missing).sort((a:any,b:any)=>(a.index??99)-(b.index??99));
+}
 export class WikipediaSearchProvider implements SearchProvider {
   async search(query: string, options: { signal?: AbortSignal; limit?: number; claimText?: string } = {}): Promise<SearchResult[]> {
     const limit = Math.min(3, Math.max(1, options.limit ?? 3));
     const body = await wikipediaJson({action:'query', generator:'search', gsrsearch:query.slice(0,240), gsrlimit:'2', gsrnamespace:'0', prop:'revisions', rvprop:'content', rvslots:'main'}, options.signal);
-    const pages = body.query?.pages;
-    if (pages === undefined && !body.query) return [];
-    if (!Array.isArray(pages)) throw new VerificationProviderError('INVALID_RESPONSE','Invalid public encyclopedia search.');
-    const sorted = pages.filter((page: any) => typeof page.title === 'string' && page.title.length <= 240).sort((a: any,b: any)=>(a.index ?? 99)-(b.index ?? 99));
+    const sorted = searchPages(body);
     const wiki: SearchResult[] = sorted.map((page: any)=>({url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'}));
     const references = sorted.flatMap((page: any) => rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content ?? '',options.claimText ?? query)) as Array<SearchResult & {score:number}>;
     // Search the agency only when the retrieved pages actually reference it.
@@ -74,6 +90,15 @@ export class WikipediaSearchProvider implements SearchProvider {
     const domains = new Set<string>();
     const selected = references.filter(reference=>{const domain=publisherDomain(new URL(reference.url).hostname);if(domains.has(domain))return false;domains.add(domain);return true;});
     return [...selected.slice(0,2), ...wiki].slice(0,limit).map(result=>referencesNASA ? { ...result, authorityHint: 'nasa' } : result);
+  }
+  async searchSubject(query:string, options:{signal?:AbortSignal;claimText?:string}={}):Promise<SearchResult[]> {
+    const subject=subjectQuery(query, options.claimText??query);
+    if(!subject)return [];
+    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
+    const page=searchPages(body)[0];
+    if(!page || !page.title.toLowerCase().includes(subject.toLowerCase()))return [];
+    const references=rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content??'',options.claimText??query);
+    return [{url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'},...references.slice(0,3)];
   }
   async searchAuthority(query: string, options: { signal?: AbortSignal; claimText?: string } = {}): Promise<SearchResult[]> {
     const year = options.claimText?.match(/\b(?:19|20)\d{2}\b/)?.[0];
@@ -109,5 +134,9 @@ export async function fetchWikipediaText(url:string,signal?:AbortSignal):Promise
  if(!Array.isArray(pages)||pages.length!==1||typeof pages[0].extract!=='string'||typeof pages[0].title!=='string'||pages[0].missing)throw Error('Encyclopedia passage unavailable.');
  const sourceUrl=`https://en.wikipedia.org/wiki/${encodeURIComponent(pages[0].title.replaceAll(' ','_'))}`;
  if(!wikipediaTitle(sourceUrl))throw Error('Invalid encyclopedia source.');
- return {url:sourceUrl,contentType:'text/plain',body:pages[0].extract.slice(0,200000)};
+ // Bibliographies and related-link lists are not article evidence. Retain the actual
+ // contiguous article body, including later substantive sections.
+ const extract=pages[0].extract as string;
+ const backMatter=extract.search(/\n==\s*(?:See also|References|Bibliography|Further reading|External links|Notes and references)\s*==\s*\n/i);
+ return {url:sourceUrl,contentType:'text/plain',body:extract.slice(0,backMatter>0?Math.min(backMatter,200000):200000)};
 }

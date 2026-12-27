@@ -13,6 +13,7 @@ const DEFAULT_DEV_ORIGINS = [
 export function parseAllowedOrigins(
   envValue = process.env.ALLOWED_ORIGINS,
   nodeEnv = process.env.NODE_ENV,
+  deploymentEnv: Partial<Pick<NodeJS.ProcessEnv, "VERCEL" | "VERCEL_ENV" | "VERCEL_URL" | "VERCEL_BRANCH_URL">> = process.env,
 ): Set<string> {
   const allowed = new Set<string>();
 
@@ -42,6 +43,16 @@ export function parseAllowedOrigins(
       const publicOrigin = new URL(process.env.PUBLIC_APP_URL);
       if (publicOrigin.protocol === "https:") allowed.add(publicOrigin.origin);
     } catch { /* invalid production configuration is rejected by config validation */ }
+  }
+
+  // Vercel supplies exact deployment and Git branch hostnames at runtime.
+  // Only preview deployments may extend the explicit allowlist this way.
+  if (deploymentEnv.VERCEL === "1" && deploymentEnv.VERCEL_ENV === "preview") {
+    for (const hostname of [deploymentEnv.VERCEL_URL, deploymentEnv.VERCEL_BRANCH_URL]) {
+      if (hostname && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/i.test(hostname)) {
+        allowed.add(`https://${hostname.toLowerCase()}`);
+      }
+    }
   }
 
   return allowed;

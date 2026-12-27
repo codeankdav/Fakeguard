@@ -1,4 +1,4 @@
-import { fetchWikipediaText, wikipediaTitle, publisherDomain } from './wikipedia.ts';
+import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery } from './wikipedia.ts';
 import { randomUUID } from "node:crypto";
 import { safeFetchText, SafeFetchError } from "../../lib/safe-fetch.ts";
 import { extractReadableArticleText } from "../inference/url-html-extraction.ts";
@@ -195,6 +195,24 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
           ranked = [primary[0], ...(external && !primary[1] ? [external] : []), ...(wiki ? [wiki] : []), ...primary.slice(1), ...independent];
         }
       } catch { /* A failed optional authority search does not discard retrieved candidates. */ }
+    }
+    // Non-agency topics can use the same spare search slot to find an entity's prose page.
+    const queryKeywords=sanitizeSearchQuery(claim.searchQuery || query);
+    const wikiCandidate=discovered.find(item=>wikipediaTitle(item.url));
+    const entityTerm=subjectQuery(queryKeywords, query).split(/\s+/)[0]?.toLowerCase();
+    const broadWiki=!wikiCandidate || /^list of /i.test(wikiCandidate.title??'') || !wikiCandidate.title?.toLowerCase().includes(entityTerm??'');
+    if (providers.search?.searchSubject && broadWiki && !discovered.some(item=>item.authorityHint==='nasa') && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId??'request',options.tokenCost??250)) {
+      searchCalls++;
+      try {
+        const subject=await providers.search.searchSubject(queryKeywords,{signal,claimText:query});
+        if(subject.length){
+          const wiki=subject.find(item=>wikipediaTitle(item.url));
+          const external=[...subject,...discovered].filter(item=>!wikipediaTitle(item.url));
+          const domains=new Set<string>();
+          const distinct=external.filter(item=>{const key=sourceKey(item.url);if(domains.has(key))return false;domains.add(key);return true;});
+          ranked=[...(wiki?[wiki]:[]),...distinct,...discovered];
+        }
+      }catch{ /* Preserve evidence candidates found by the original search. */ }
     }
     for (const result of deduplicateSearchResults(ranked, maxSearches)) evidenceCandidates.push({ claimId: claim.id, result });
   }

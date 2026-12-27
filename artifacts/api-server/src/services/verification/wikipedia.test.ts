@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WikipediaSearchProvider,fetchWikipediaText,wikipediaTitle,rankCitationCandidates} from './wikipedia.ts';
+import {WikipediaSearchProvider,fetchWikipediaText,wikipediaTitle,rankCitationCandidates,subjectQuery} from './wikipedia.ts';
 import {selectRelevantPassage,verifyClaims} from './verification.service.ts';
 import {createVerificationProviders} from './providers.ts';
 test('encyclopedia uses fixed endpoint and bounded results; passages come from fetched page',async()=>{
@@ -61,4 +61,26 @@ test('undated agency lookup retains the qualifiers of the sanitized claim',async
 test('multi-claim reports allocate search and evidence to each claim within the same cap',async()=>{
  const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const kinds:string[]=[];const queries:string[]=[];
  try{const result=await verifyClaims([{id:'a',text:'First public claim',type:'factual'},{id:'b',text:'Second public claim',type:'factual'}],{search:{search:async query=>{queries.push(query);return [1,2,3].map(i=>({url:`https://example${i}.org/${encodeURIComponent(query)}`}));}},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Public evidence fixture.'})});assert.deepEqual(queries,['First public claim','Second public claim']);assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.ok(result.evidence.some(e=>e.claimId==='a'));assert.ok(result.evidence.some(e=>e.claimId==='b'));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
+});
+
+test('subject search discovers a prose entity page within a single public API call',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async(input,init)=>{const url=new URL(String(input));assert.equal(url.origin,'https://en.wikipedia.org');assert.equal(url.searchParams.get('gsrsearch'),'quartz');assert.equal(url.searchParams.get('gsrlimit'),'1');assert.equal(init?.redirect,'error');return new Response(JSON.stringify({query:{pages:[{title:'Quartz',revisions:[{slots:{main:{content:'Quartz is a mineral.'}}}]}]}}));};
+ try{const result=await new WikipediaSearchProvider().searchSubject('quartz mineral hardness',{claimText:'Quartz has a particular mineral hardness.'});assert.equal(result[0].url,'https://en.wikipedia.org/wiki/Quartz');}finally{globalThis.fetch=original;}
+});
+
+test('non-agency broad results use one reserved subject search and retain distinct external evidence',async()=>{
+ const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const kinds:string[]=[];
+ try{const result=await verifyClaims([{id:'c',text:'A mineral has a particular property',searchQuery:'mineral property',type:'factual'}],{search:{search:async()=>[{url:'https://en.wikipedia.org/wiki/List_of_properties',title:'List of properties'},{url:'https://agency.example/property'}],searchSubject:async()=>[{url:'https://en.wikipedia.org/wiki/Mineral',title:'Mineral'},{url:'https://university.example/mineral'}]},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Public evidence fixture.'})});assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.ok(result.evidence.some(e=>e.sourceUrl.endsWith('/Mineral')));assert.ok(result.evidence.some(e=>e.sourceUrl.includes('university.example')));assert.ok(!result.evidence.some(e=>e.sourceUrl.endsWith('List_of_properties')));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
+});
+
+
+test('encyclopedia passages exclude back matter while retaining later substantive sections',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({query:{pages:[{title:'Example',extract:'Opening definition.\n== Substantive section ==\nDirect evidence.\n== References ==\nUnrelated reference title.'}]}}));
+ try{const result=await fetchWikipediaText('https://en.wikipedia.org/wiki/Example');assert.match(result.body,/Direct evidence/);assert.doesNotMatch(result.body,/Unrelated reference/);}finally{globalThis.fetch=original;}
+});
+
+test("subject fallback skips leading generic ordinal and descriptive words", () => {
+  assert.equal(subjectQuery("first modern Olympic Games 1896", "The first modern Olympic Games took place in 1896."), "Olympic Games");
 });

@@ -45,6 +45,7 @@ export class VerificationProviderError extends Error {
 export interface SearchProvider {
   search(query: string, options?: { signal?: AbortSignal; limit?: number; claimText?: string }): Promise<SearchResult[]>;
   searchAuthority?(query: string, options?: { signal?: AbortSignal; claimText?: string }): Promise<SearchResult[]>;
+  searchSubject?(query: string, options?: {signal?: AbortSignal; claimText?: string}): Promise<SearchResult[]>;
 }
 
 export interface FactCheckProvider {
