@@ -23,3 +23,17 @@ test('other models omit GPT-OSS options and adjudication supplies the required r
   assert.equal(result.assessments[0].outcome,'insufficient_evidence');
  }finally{if(old===undefined)delete process.env.GROQ_MODEL;else process.env.GROQ_MODEL=old;}
 });
+
+test('extraction uses compact schema and only derives offsets from actual source text',async()=>{
+ const old=process.env.GROQ_MODEL;process.env.GROQ_MODEL='openai/gpt-oss-20b';
+ const source='A factual statement. Additional context.';
+ try{
+  const client={chat:{completions:{create:async(params:Record<string,unknown>)=>{
+   const schema=(params.response_format as any).json_schema.schema.properties.claims.items;
+   assert.deepEqual(schema.required,['text','type','searchQuery']);
+   return {choices:[{message:{content:JSON.stringify({claims:[{text:'A factual statement.',type:'factual',searchQuery:'factual statement',sourceStart:999,sourceEnd:1000},{text:'A paraphrase.',type:'factual',searchQuery:'paraphrase'}]})}}]};
+  }}}};
+  const extracted=await extractFactualClaims(source,client);
+  assert.equal(extracted[0].sourceStart,0);assert.equal(extracted[0].sourceEnd,20);assert.equal(extracted[1].sourceStart,undefined);
+ }finally{if(old===undefined)delete process.env.GROQ_MODEL;else process.env.GROQ_MODEL=old;}
+});

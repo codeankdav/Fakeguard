@@ -32,9 +32,11 @@ export async function runVerification(content: string, client: OpenAICompatibleC
 
 // Only fixed, allowlisted descriptions reach saved reports; never raw provider errors.
 export function verificationFailureReason(error: unknown, stage: string): string {
-  const failure = error as { status?: number; name?: string; message?: string } | null;
+  const failure = error as { status?: number; name?: string; message?: string; code?: string } | null;
   if (failure?.status === 429) return `The model provider quota was exhausted during ${stage}.`;
   if (failure?.status === 401 || failure?.status === 403) return `The model provider rejected access during ${stage}.`;
+  if (failure?.status === 400 && failure.code === 'json_validate_failed') return `The model could not generate valid structured output during ${stage}.`;
+  if (failure?.status === 400 && failure.code === 'context_length_exceeded') return `The model input exceeded its context limit during ${stage}.`;
   if (failure?.status === 400) return `The model provider rejected the structured request during ${stage}.`;
   if (failure?.name === 'TimeoutError' || failure?.name === 'AbortError') return `Verification timed out during ${stage}.`;
   if (failure?.message === 'Verification model output was truncated.') return `The model response was truncated during ${stage}.`;

@@ -57,3 +57,8 @@ test('undated agency lookup retains the qualifiers of the sanitized claim',async
  globalThis.fetch=async(input)=>{const url=new URL(String(input));assert.equal(url.searchParams.get('search'),'The observation is visible without magnification.');return new Response('[]');};
  try{await new WikipediaSearchProvider().searchAuthority('observation visible',{claimText:'The observation is visible without magnification.'});}finally{globalThis.fetch=original;}
 });
+
+test('multi-claim reports allocate search and evidence to each claim within the same cap',async()=>{
+ const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const kinds:string[]=[];const queries:string[]=[];
+ try{const result=await verifyClaims([{id:'a',text:'First public claim',type:'factual'},{id:'b',text:'Second public claim',type:'factual'}],{search:{search:async query=>{queries.push(query);return [1,2,3].map(i=>({url:`https://example${i}.org/${encodeURIComponent(query)}`}));}},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Public evidence fixture.'})});assert.deepEqual(queries,['First public claim','Second public claim']);assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.ok(result.evidence.some(e=>e.claimId==='a'));assert.ok(result.evidence.some(e=>e.claimId==='b'));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
+});

@@ -145,6 +145,14 @@ export function createGroqClient(apiKey: string): OpenAICompatibleClient {
           if (!res.ok) {
             const err: any = new Error(`Groq API error (${res.status})`);
             err.status = res.status;
+            // Keep only a known machine-readable error code. Never retain provider text or failed generations.
+            if (res.status === 400) {
+              try {
+                const payload = await res.json() as {error?: {code?: unknown}};
+                const code = payload.error?.code;
+                if (typeof code === 'string' && ['json_validate_failed','invalid_request_error','context_length_exceeded','tool_use_failed'].includes(code)) err.code = code;
+              } catch { /* HTTP status remains the safe fallback. */ }
+            }
             throw err;
           }
           return res.json();

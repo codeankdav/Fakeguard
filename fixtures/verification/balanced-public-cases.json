@@ -1,0 +1,102 @@
+[
+  {
+    "id": "T01",
+    "class": "true",
+    "topic": "history",
+    "text": "The Berlin Wall opened on 9 November 1989, allowing people to cross from East Berlin to West Berlin.",
+    "expected": "supported",
+    "groundTruth": "Border crossings were opened that evening.",
+    "sources": [
+      "https://www.bundesregierung.de/breg-en/service/archive/archive/9-november-a-historically-signficant-date-411370"
+    ]
+  },
+  {
+    "id": "F01",
+    "class": "false",
+    "topic": "chemistry",
+    "text": "The chemical symbol for the element gold is Ag on the periodic table.",
+    "expected": "contradicted",
+    "groundTruth": "Gold is Au; Ag is silver.",
+    "sources": [
+      "https://periodic-table.rsc.org/element/79/Gold"
+    ]
+  },
+  {
+    "id": "M01",
+    "class": "misleading",
+    "topic": "geography",
+    "text": "The Sahara is the largest hot desert on Earth, so it is also the largest desert of any kind.",
+    "expected": "mixed",
+    "groundTruth": "The hot-desert statement is true; Antarctica is the largest desert overall.",
+    "sources": [
+      "https://education.nationalgeographic.org/resource/deserts/"
+    ]
+  },
+  {
+    "id": "T02",
+    "class": "true",
+    "topic": "physics",
+    "text": "Pure water boils at approximately 100 degrees Celsius at standard atmospheric pressure.",
+    "expected": "supported",
+    "groundTruth": "At standard pressure the boiling point is approximately 100 C.",
+    "sources": [
+      "https://pubs.usgs.gov/gip/219/gip219.pdf#page=2"
+    ]
+  },
+  {
+    "id": "F02",
+    "class": "false",
+    "topic": "sports history",
+    "text": "The first Olympic Games of the modern era were held in Paris, France, in 1896.",
+    "expected": "contradicted",
+    "groundTruth": "Athens hosted 1896; Paris hosted 1900.",
+    "sources": [
+      "https://stillmed.olympics.com/media/Documents/Olympic-Games/Factsheets/The-Games-of-the-Olympiad.pdf#page=1"
+    ]
+  },
+  {
+    "id": "M02",
+    "class": "misleading",
+    "topic": "technology",
+    "text": "The World Wide Web was invented in 1989, which means the Internet did not exist before 1989.",
+    "expected": "mixed",
+    "groundTruth": "The web dates to 1989; the Internet and TCP/IP preceded it.",
+    "sources": [
+      "https://home.cern/science/computing/the-birth-of-the-web",
+      "https://www.internetsociety.org/internet/history-internet/brief-history-internet/"
+    ]
+  },
+  {
+    "id": "T03",
+    "class": "true",
+    "topic": "geography",
+    "text": "Canada is the second-largest country in the world when ranked by total geographic area.",
+    "expected": "supported",
+    "groundTruth": "Canada is second by total area.",
+    "sources": [
+      "https://www.canada.ca/en/immigration-refugees-citizenship/services/settle-canada/land-climate.html"
+    ]
+  },
+  {
+    "id": "F03",
+    "class": "false",
+    "topic": "oceanography",
+    "text": "The Pacific Ocean covers a smaller total surface area than the Atlantic Ocean.",
+    "expected": "contradicted",
+    "groundTruth": "The Pacific is larger than the Atlantic.",
+    "sources": [
+      "https://www.noaa.gov/jetstream/ocean"
+    ]
+  },
+  {
+    "id": "M03",
+    "class": "misleading",
+    "topic": "physics",
+    "text": "Water boils at approximately 100 degrees Celsius at sea level, so its boiling point stays exactly the same at every altitude.",
+    "expected": "mixed",
+    "groundTruth": "At sea level approximately 100 C; boiling point decreases with altitude.",
+    "sources": [
+      "https://pubs.usgs.gov/gip/219/gip219.pdf#page=2"
+    ]
+  }
+]
