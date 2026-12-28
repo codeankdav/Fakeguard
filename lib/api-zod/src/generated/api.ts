@@ -189,6 +189,7 @@ export const ListArticlesResponseItem = zod.object({
   "shareToken": zod.string().nullish(),
   "analyzedAt": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
+  "verificationStatus": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']).optional(),
   "verification": zod.object({
   "schemaVersion": zod.enum(['1.0']),
   "verification": zod.object({
@@ -280,6 +281,7 @@ export const GetArticleResponse = zod.object({
   "shareToken": zod.string().nullish(),
   "analyzedAt": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
+  "verificationStatus": zod.enum(['supported', 'contradicted', 'mixed', 'insufficient_evidence', 'unavailable']).optional(),
   "verification": zod.object({
   "schemaVersion": zod.enum(['1.0']),
   "verification": zod.object({

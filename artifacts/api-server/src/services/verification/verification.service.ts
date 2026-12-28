@@ -1,4 +1,4 @@
-import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery } from './wikipedia.ts';
+import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers } from './wikipedia.ts';
 import { randomUUID } from "node:crypto";
 import { safeFetchText, SafeFetchError } from "../../lib/safe-fetch.ts";
 import { extractReadableArticleText } from "../inference/url-html-extraction.ts";
@@ -166,7 +166,9 @@ async function fetchEvidence(claimId: string, claimText: string, result: SearchR
     let passage = fetched.body.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     if (fetched.contentType.includes("html")) passage = selectRelevantPassage(extractReadableArticleText(fetched.body, fetched.url, 200_000), claimText);
     else passage = selectRelevantPassage(fetched.body, claimText);
-    if (!passage) return { id, claimId, sourceUrl: fetched.url, publisher: result.publisher, title: result.title, publishedAt: result.publishedAt, retrievedPassage: null, retrievedAt, status: "insufficient", independentSourceKey: sourceKey(fetched.url, result.publisher), error: "No readable passage was retrieved." };
+    const identifier = namedIdentifier(claimText);
+    const hasIdentifier = !identifier || passage.replace(/[‐‑‒–—−]/g, "-").toLowerCase().includes(identifier.toLowerCase());
+    if (!passage || !hasIdentifier) return { id, claimId, sourceUrl: fetched.url, publisher: result.publisher, title: result.title, publishedAt: result.publishedAt, retrievedPassage: null, retrievedAt, status: "insufficient", independentSourceKey: sourceKey(fetched.url, result.publisher), error: "No readable passage matching the specific claim subject was retrieved." };
     return { id, claimId, sourceUrl: fetched.url, publisher: result.publisher, title: result.title, publishedAt: result.publishedAt, retrievedPassage: passage, retrievedAt, status: "retrieved", independentSourceKey: sourceKey(fetched.url, result.publisher) };
   } catch (error) {
     const message = error instanceof SafeFetchError ? error.message : "Evidence retrieval failed.";
@@ -185,8 +187,11 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
   for (const [claimIndex, claim] of selected.entries()) {
     const remainingClaims = selected.length - claimIndex - 1;
     abortIfNeeded(signal); const query = sanitizeSearchQuery(claim.text); if (!query) continue;
+    const identifier = namedIdentifier(query);
+    const proposedQuery = sanitizeSearchQuery(claim.searchQuery || query);
+    const queryKeywords = identifier ? sanitizeSearchQuery(`${identifier} ${proposedQuery.replace(/[‐‑‒–—−]/g, "-").replace(new RegExp(identifier, "ig"), " ")}`) : proposedQuery;
     const providersToUse: Promise<SearchResult[]>[] = [];
-    if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(sanitizeSearchQuery(claim.searchQuery || query), { signal, limit: 3, claimText: query })); }
+    if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(queryKeywords, { signal, limit: 3, claimText: query })); }
     if (providers.factCheck && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
     const settled = await Promise.allSettled(providersToUse);
     const results = settled.filter((item): item is PromiseFulfilledResult<SearchResult[]> => item.status === 'fulfilled').map(item=>item.value);
@@ -196,7 +201,7 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     if (providers.search?.searchAuthority && discovered.some(item=>item.authorityHint==='nasa') && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId ?? 'request',options.tokenCost ?? 250)) {
       searchCalls++;
       try {
-        const primary = await providers.search.searchAuthority(sanitizeSearchQuery(claim.searchQuery || query), {signal,claimText:query});
+        const primary = await providers.search.searchAuthority(queryKeywords, {signal,claimText:query});
         if(primary.length) {
           const independent = discovered.filter(item=>sourceKey(item.url)!=='nasa.gov');
           const wiki = independent.find(item=>wikipediaTitle(item.url));
@@ -207,10 +212,9 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
       } catch { /* A failed optional authority search does not discard retrieved candidates. */ }
     }
     // Non-agency topics can use the same spare search slot to find an entity's prose page.
-    const queryKeywords=sanitizeSearchQuery(claim.searchQuery || query);
     const wikiCandidate=discovered.find(item=>wikipediaTitle(item.url));
     const entityTerm=subjectQuery(queryKeywords, query).split(/\s+/)[0]?.toLowerCase();
-    const broadWiki=!wikiCandidate || /^list of /i.test(wikiCandidate.title??'') || !wikiCandidate.title?.toLowerCase().includes(entityTerm??'');
+    const broadWiki=!wikiCandidate || /^list of /i.test(wikiCandidate.title??'') || !wikiCandidate.title?.replace(/[‐‑‒–—−]/g,"-").toLowerCase().includes(entityTerm??'');
     if (providers.search?.searchSubject && broadWiki && !discovered.some(item=>item.authorityHint==='nasa') && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId??'request',options.tokenCost??250)) {
       searchCalls++;
       try {
@@ -282,10 +286,13 @@ export function selectRelevantPassage(text: string, claim: string): string {
   const documentTokens = text.toLowerCase().match(/\b[a-z0-9]+\b/g) ?? [];
   const frequencies = new Map<string,number>();
   for (const word of documentTokens) frequencies.set(word,(frequencies.get(word) ?? 0)+1);
+  const qualifiers = claimQualifiers(claim);
   let bestStart = 0, bestScore = -1;
   for(let start=0;start<text.length;start+=200){
-    const window = new Set(text.slice(start,start+600).toLowerCase().match(/\b[a-z0-9]+\b/g) ?? []);
-    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0);
+    const rawWindow = text.slice(start,start+600);
+    const window = new Set(rawWindow.toLowerCase().match(/\b[a-z0-9]+\b/g) ?? []);
+    const qualifierMatches = [...claimQualifiers(rawWindow)].filter(value=>qualifiers.has(value)).length;
+    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5;
     if(score>bestScore){bestScore=score;bestStart=Math.max(0,start-300);}
   }
   return text.slice(bestStart,bestStart+MAX_PASSAGE_CHARS);

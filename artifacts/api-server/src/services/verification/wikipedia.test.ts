@@ -90,3 +90,12 @@ test('unrelated agency links do not trigger an agency search',async()=>{
  globalThis.fetch=async()=>new Response(JSON.stringify({query:{pages:[{title:'Quartz',revisions:[{slots:{main:{content:'Quartz mineral hardness. <ref>{{cite web |url=https://example.org/quartz |title=Quartz mineral hardness}}</ref>\nOther topic. <ref>{{cite web |url=https://www.nasa.gov/unrelated |title=Space observations}}</ref>'}}}]}]}}));
  try{const result=await new WikipediaSearchProvider().search('quartz mineral hardness',{claimText:'Quartz mineral hardness is measured on a scale.'});assert.ok(!result.some(r=>r.authorityHint==='nasa'));}finally{globalThis.fetch=original;}
 });
+
+test('a numbered named subject and ordinal outrank broad country references', () => {
+ const claim='A nation became the fourth country to land the Aurora‑7 mission.';
+ assert.equal(subjectQuery('nation fourth country landing',claim),'Aurora-7');
+ const wikitext='A nation landed the Aurora-7 mission. <ref>{{cite web |url=https://news.example/general |title=Nation celebrates Aurora-7 landing mission}}</ref> The Aurora-7 was the fourth landing. <ref>{{cite web |url=https://science.example/rank |title=Aurora-7 becomes 4th country to land}}</ref>';
+ assert.equal(rankCitationCandidates(wikitext,claim)[0].url,'https://science.example/rank');
+ const text='Aurora-7 was the fourth country to land. '+('General national health and mission news from the country. '.repeat(150));
+ assert.match(selectRelevantPassage(text,claim),/fourth country/);
+});

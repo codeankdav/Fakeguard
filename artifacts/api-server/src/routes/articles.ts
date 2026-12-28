@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getAuth } from "@clerk/express";
-import { db, articlesTable } from "@workspace/db";
-import { eq, desc, and } from "drizzle-orm";
+import { db, articlesTable, verificationResults } from "@workspace/db";
+import { eq, desc, and, inArray } from "drizzle-orm";
 import {
   ListArticlesQueryParams,
   AnalyzeArticleBody,
@@ -58,6 +58,14 @@ router.get("/", requireAuth, async (req: any, res) => {
     .limit(limit ?? 20)
     .offset(offset ?? 0);
 
+  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "feature/v1.1-verification" && isVerificationEnabled() && articles.length) {
+    const summaries = await db.select({articleId: verificationResults.articleId, status: verificationResults.status})
+      .from(verificationResults).where(and(eq(verificationResults.userId, req.userId), inArray(verificationResults.articleId, articles.map(article => article.id))))
+      .orderBy(desc(verificationResults.createdAt));
+    const statuses = new Map<number, string>();
+    for (const summary of summaries) if (!statuses.has(summary.articleId)) statuses.set(summary.articleId, summary.status);
+    return res.json(articles.map(article => ({...article, verificationStatus: statuses.get(article.id) ?? "unavailable"})));
+  }
   return res.json(articles);
 });
 

@@ -20,6 +20,11 @@ const STOP_WORDS = new Set(['the','and','from','with','that','was','are','has','
 function terms(text: string): Set<string> {
   return new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(word => (word.length >= 3 || /^\d+$/.test(word)) && !STOP_WORDS.has(word)).map(word => word.length > 5 && !/^\d+$/.test(word) ? word.slice(0,5) : word));
 }
+// Preserve claim qualifiers such as rankings, dates and quantitative comparisons.
+export function claimQualifiers(text: string): Set<string> {
+  const ordinals: Record<string,string> = {first:"1st",second:"2nd",third:"3rd",fourth:"4th",fifth:"5th",sixth:"6th",seventh:"7th",eighth:"8th",ninth:"9th",tenth:"10th"};
+  return new Set((text.toLowerCase().match(/\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th)?|largest|smallest|longest|shortest|highest|lowest|greater|smaller)\b/g) ?? []).map(word=>ordinals[word]??word));
+}
 function overlap(a: Set<string>, b: Set<string>): number { return [...a].filter(word=>b.has(word)).length; }
 function citationField(ref: string, field: string): string {
   return ref.match(new RegExp(`(?:^|\\|)\\s*${field}\\s*=\\s*([^|}\\n]+)`, 'i'))?.[1]?.trim() ?? '';
@@ -32,6 +37,7 @@ export function publisherDomain(hostname: string): string {
 }
 export function rankCitationCandidates(wikitext: string, claim: string): Array<SearchResult & { score: number }> {
   const expected = terms(claim);
+  const qualifiers = claimQualifiers(claim);
   const candidates: Array<SearchResult & { score: number }> = [];
   for (const match of wikitext.matchAll(/<ref\b[^>]*>([\s\S]*?)<\/ref>/gi)) {
     const ref = match[1];
@@ -52,7 +58,8 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
       if (titleOverlap < 2 && contextOverlap < Math.min(4, expected.size)) continue;
       const institutional = /\.(gov|gov\.[a-z]{2}|gouv\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(url.hostname);
       const planning = /\b(target|planned|schedule|scheduled|prelaunch|upcoming|delay|delayed|postponed|expected)\b/i.test(title);
-      const score = titleOverlap * 4 + contextOverlap * 2 + (institutional ? 6 : 0) - (planning ? 8 : 0);
+      const qualifierOverlap = overlap(qualifiers, claimQualifiers(title));
+      const score = titleOverlap * 4 + contextOverlap * 2 + qualifierOverlap * 12 + (institutional ? 6 : 0) - (planning ? 8 : 0);
       candidates.push({url:url.href,title,publisher:url.hostname,score});
     } catch { continue; }
   }
@@ -60,7 +67,13 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
 }
 // Preserve an initial entity phrase instead of querying a generic fact descriptor.
 // This is only used for one additional bounded public search, with no expected answer supplied.
+// A named mission, product or other identifier is more specific than a broad topic.
+export function namedIdentifier(text: string): string | undefined {
+  return text.replace(/[‐‑‒–—−]/g, "-").match(/\b[A-Za-z][A-Za-z0-9]{2,}-\d+[A-Za-z]?\b/)?.[0];
+}
 export function subjectQuery(query: string, claim: string): string {
+  const identifier = namedIdentifier(claim);
+  if (identifier) return identifier;
   const words=query.trim().split(/\s+/).filter(word => word && !/^(?:first|second|third|largest|smallest|modern|former|latest|most|new|the|a|an)$/i.test(word)).slice(0,3);
   if (!words.length) return '';
   let result=words[0];
@@ -96,7 +109,7 @@ export class WikipediaSearchProvider implements SearchProvider {
     if(!subject)return [];
     const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
     const page=searchPages(body)[0];
-    if(!page || !page.title.toLowerCase().includes(subject.toLowerCase()))return [];
+    if(!page || !page.title.replace(/[‐‑‒–—−]/g,"-").toLowerCase().includes(subject.toLowerCase()))return [];
     const references=rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content??'',options.claimText??query);
     return [{url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'},...references.slice(0,3)];
   }

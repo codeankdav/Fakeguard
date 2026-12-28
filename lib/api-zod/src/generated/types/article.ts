@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ArticleVerdict } from './articleVerdict';
+import type { ArticleVerificationStatus } from './articleVerificationStatus';
 import type { VerificationResponse } from './verificationResponse';
 
 export interface Article {
@@ -28,5 +29,6 @@ export interface Article {
   shareToken?: string | null;
   analyzedAt: Date;
   createdAt: Date;
+  verificationStatus?: ArticleVerificationStatus;
   verification?: VerificationResponse;
 }

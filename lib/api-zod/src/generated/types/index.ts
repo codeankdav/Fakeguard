@@ -36,6 +36,7 @@ export * from './apiError';
 export * from './article';
 export * from './articleInput';
 export * from './articleVerdict';
+export * from './articleVerificationStatus';
 export * from './capabilityDisabled';
 export * from './capabilityDisabledCode';
 export * from './getAdminActivityParams';

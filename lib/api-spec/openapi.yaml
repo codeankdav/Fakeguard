@@ -529,6 +529,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        verificationStatus:
+          type: string
+          enum: [supported, contradicted, mixed, insufficient_evidence, unavailable]
         verification:
           $ref: "#/components/schemas/VerificationResponse"
       required:

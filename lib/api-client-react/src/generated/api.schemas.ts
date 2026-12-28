@@ -226,6 +226,17 @@ export const ArticleVerdict = {
   uncertain: 'uncertain',
 } as const;
 
+export type ArticleVerificationStatus = typeof ArticleVerificationStatus[keyof typeof ArticleVerificationStatus];
+
+
+export const ArticleVerificationStatus = {
+  supported: 'supported',
+  contradicted: 'contradicted',
+  mixed: 'mixed',
+  insufficient_evidence: 'insufficient_evidence',
+  unavailable: 'unavailable',
+} as const;
+
 export type VerificationResponseSchemaVersion = typeof VerificationResponseSchemaVersion[keyof typeof VerificationResponseSchemaVersion];
 
 
@@ -339,6 +350,7 @@ export interface Article {
   shareToken?: string | null;
   analyzedAt: string;
   createdAt: string;
+  verificationStatus?: ArticleVerificationStatus;
   verification?: VerificationResponse;
 }
 

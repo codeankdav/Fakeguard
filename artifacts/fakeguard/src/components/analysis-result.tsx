@@ -119,6 +119,11 @@ export function AnalysisResult({ article, showSubmittedContent = false, verifica
   const resultMeaning = verificationLoading ? "Retrieving the saved claim outcomes." : verification ? verification.summary ?? "Review the sources and claim assessments below." : "Review the submitted material and model observations. Independent verification is unavailable for this record.";
   const reportTone = outcome === "evidence-supported" ? "real" : outcome === "contradicted" ? "fake" : "uncertain";
   const filtered = selected ? groups.filter((group) => group.key === selected) : groups;
+  const reportCounts = verification ? [
+    {key: "claims",label: "Claims extracted",count: verification.claims.length,color: "#38BDF8"},
+    {key: "sources",label: "Retrieved sources",count: new Set(verification.evidence.filter(item=>item.status==="retrieved").map(item=>item.sourceUrl)).size,color: "#34D399"},
+    {key: "citations",label: "Cited sources",count: new Set(verification.claims.flatMap(claim=>claim.citationIds)).size,color: "#A78BFA"},
+  ] : groups;
 
   return <div ref={reportRef} className={`report-experience report-verdict-${reportTone}`}>
     <motion.div aria-hidden="true" className="report-scroll-progress" style={reduce ? undefined : { scaleX: progressScale }} />
@@ -128,7 +133,7 @@ export function AnalysisResult({ article, showSubmittedContent = false, verifica
       <div className="report-summary-heading"><div className="report-summary-verdict"><p className="ts-kicker flex items-center gap-2"><Sparkles className="h-3.5 w-3.5"/>{verification ? "INDEPENDENT VERIFICATION" : "INVESTIGATION"} · RECORD {article.id}</p><h2 className="font-display">{assessmentLabel}</h2><p className="report-takeaway">{resultMeaning}</p><div className="report-summary-tags"><OutcomeTag outcome={outcome} label={verification ? "Claim outcome" : "Model observations"}/><span>{new Date(article.analyzedAt).toLocaleString()}</span></div></div>
         <div className="report-verdict-mark" aria-hidden="true">{reportTone === "uncertain" ? <CircleHelp/> : reportTone === "real" ? <ShieldCheck/> : <ShieldAlert/>}<span>ASSESSMENT<br/>STORED</span></div>
       </div>
-      <div className="report-summary-counts" aria-label="Returned evidence counts">{groups.map((group) => <div key={group.key} style={{ "--count-accent": group.color } as React.CSSProperties}><span>{group.label}</span><b><CountUp value={group.count}/></b></div>)}<p><CircleHelp/> Counts show report composition and are not truth probabilities.</p></div>
+      <div className="report-summary-counts" aria-label="Returned evidence counts">{reportCounts.map((group) => <div key={group.key} style={{ "--count-accent": group.color } as React.CSSProperties}><span>{group.label}</span><b><CountUp value={group.count}/></b></div>)}<p><CircleHelp/> {verification ? "Counts reflect saved claim and source records." : "Counts show report composition and are not truth probabilities."}</p></div>
     </section>
 
     <VerificationPanel value={article.verification} loading={verificationLoading} error={verificationError}/>
