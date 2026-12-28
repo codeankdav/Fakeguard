@@ -56,3 +56,8 @@ test("extracts readable pages without semantic article tags", () => {
   const document = extractArticleDocument(page, "https://example.test/reports/mission");
   assert.equal(document.paragraphCount, 3);
 });
+
+test("reads short public institutional announcements with one substantial paragraph", () => {
+  const html = `<main><h1>Public announcement</h1><p>${paragraph} The public statement also describes the date and location.</p></main>`;
+  assert.match(extractArticleDocument(html,"https://agency.example/announcement").text,/Researchers reported/);
+});

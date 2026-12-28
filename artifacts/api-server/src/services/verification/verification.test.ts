@@ -181,3 +181,22 @@ test('opposed decisive subclaims summarize as mixed', async () => {
   assert.equal(result.summary.counts.supported,1);
   assert.equal(result.summary.counts.contradicted,1);
 });
+
+test("URL verification excludes its submitted publisher and prioritizes distinct publishers", async () => {
+  const previous = process.env.TRUSTSHIELD_VERIFICATION_ENABLED;
+  process.env.TRUSTSHIELD_VERIFICATION_ENABLED = "true";
+  try {
+    const result = await verifyClaims([{id:"c",text:"The probe reached the station.",type:"factual"}],{search:{search:async()=>[
+      {url:"https://source.example/story"},{url:"https://other.example/a"},{url:"https://other.example/b"},{url:"https://third.example/story"}
+    ]}},{submittedUrl:"https://source.example/story",globalBudget:new InMemoryVerificationBudget(),fetchText:async url=>({url,contentType:"text/plain",body:"The probe reached the station."})});
+    assert.ok(!result.evidence.some(item=>item.sourceUrl.includes("source.example")));
+    assert.ok(result.evidence.some(item=>item.sourceUrl.includes("third.example")));
+  } finally { if(previous===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=previous; }
+});
+
+test("single-source context is cited only for an explicit insufficient-evidence assessment", async () => {
+  const claims=[{id:"c",text:"The probe arrived.",type:"factual" as const}];
+  const evidence=[{id:"e",claimId:"c",sourceUrl:"https://agency.example/report",retrievedPassage:"The probe arrived.",retrievedAt:new Date().toISOString(),status:"retrieved" as const}];
+  const client={chat:{completions:{create:async()=>({choices:[{message:{content:JSON.stringify({assessments:[{claimId:"c",outcome:"insufficient_evidence",citationIds:["e"],rationale:"One source describes arrival."}]})}}]})}}};
+  const result=await adjudicateEvidence(claims,evidence,client);assert.equal(result.assessments[0].outcome,"insufficient_evidence");assert.deepEqual(result.assessments[0].citationIds,["e"]);
+});

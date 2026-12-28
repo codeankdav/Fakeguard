@@ -20,19 +20,24 @@ function extractSourceText(body: string, contentType: string, url: string): { te
   return { text: document.text, title: document.title };
 }
 
-export async function extractArticleTextFromUrl(
+export async function extractArticleSourceFromUrl(
   url: string,
   fetchOptions: SafeFetchOptions = {},
-): Promise<string> {
+): Promise<{text: string; title?: string; finalUrl: string}> {
   if (pathnameLooksLikeHomepage(url)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
-  const { body, contentType } = await safeFetchText(url, {
+  const { body, contentType, url: finalUrl } = await safeFetchText(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
     maxBytes: MAX_FETCH_BYTES,
     maxRedirects: MAX_REDIRECTS,
+    userAgent: "TrustShield/1.1 (+https://github.com/codeankdav/Fakeguard)",
     ...fetchOptions,
   });
 
-  return extractSourceText(body, contentType, url).text;
+  return { ...extractSourceText(body, contentType, finalUrl), finalUrl };
+}
+
+export async function extractArticleTextFromUrl(url: string, fetchOptions: SafeFetchOptions = {}): Promise<string> {
+  return (await extractArticleSourceFromUrl(url, fetchOptions)).text;
 }
 
 export async function analyzeUrlWithLLM(
@@ -45,13 +50,14 @@ export async function analyzeUrlWithLLM(
   } = {},
 ): Promise<NormalizedLLMAnalysis> {
   if (pathnameLooksLikeHomepage(url)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
-  const { body, contentType } = await safeFetchText(url, {
+  const { body, contentType, url: finalUrl } = await safeFetchText(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
     maxBytes: MAX_FETCH_BYTES,
     maxRedirects: MAX_REDIRECTS,
+    userAgent: "TrustShield/1.1 (+https://github.com/codeankdav/Fakeguard)",
     ...options.fetchOptions,
   });
-  const source = extractSourceText(body, contentType, url);
+  const source = extractSourceText(body, contentType, finalUrl);
   const analysis = await analyzeTextWithLLM(source.text, {
     url,
     title: options.title ?? source.title,

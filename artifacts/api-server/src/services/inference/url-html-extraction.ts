@@ -15,13 +15,14 @@ export function extractArticleDocument(body: string, sourceUrl?: string, maxChar
   const $ = load(body); const title = metadata($, "meta[property='og:title']") ?? metadata($, "h1") ?? metadata($, "title"); removeNonContent($);
   const rawText = cleanText($("body").text());
   if (pathnameLooksLikeHomepage(sourceUrl)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
-  const best = $("article, [itemprop='articleBody'], main, [role='main']").toArray().map((element) => ({ element, score: candidateScore($, element) })).sort((a, b) => b.score - a.score)[0]?.element
-    ?? ($("body p").length >= 3 && $("body a").length <= 20 ? $("body")[0] : undefined);
+  const best = $("article, [itemprop='articleBody'], main, [role='main'], .article-body, .story-body, .story-content, .entry-content, .post-content").toArray().map((element) => ({ element, score: candidateScore($, element) + ($(element).is("article, [itemprop='articleBody'], .article-body, .story-body, .story-content, .entry-content, .post-content") ? 2000 : 0) })).sort((a, b) => b.score - a.score)[0]?.element
+    ?? ($("body p").length >= 2 && $("body a").length <= 20 ? $("body")[0] : undefined);
   const paragraphs = best ? $(best).find("p").toArray().map((p) => cleanText($(p).text())).filter((text) => text.length >= 25) : [];
   const text = paragraphs.length ? paragraphs.join("\n\n") : cleanText(best ? $(best).text() : "");
   const links = $("a").length; const headings = $("h1, h2, h3").length;
   if (links > 20 && headings >= 4 && paragraphs.length < 5) throw new ArticleExtractionError("SECTION_LISTING_NOT_ARTICLE", "This page appears to be a section or story listing. Open an individual article before analyzing it.");
-  if (!best || text.length < 300 || paragraphs.length < 2) {
+  const shortPublicArticle = Boolean(best && title && paragraphs.length >= 1 && text.length >= 150 && links <= 12 && !REJECTION_PATTERNS.some(pattern => pattern.test(rawText)));
+  if (!best || (!shortPublicArticle && (text.length < 300 || paragraphs.length < 2))) {
     if (REJECTION_PATTERNS.some((pattern) => pattern.test(rawText))) throw new ArticleExtractionError("PAYWALL_OR_CONSENT", "This page requires sign-in, consent, or a subscription before its article can be read.");
     throw new ArticleExtractionError("INSUFFICIENT_ARTICLE_CONTENT", "The page did not contain enough readable article content to analyze.");
   }

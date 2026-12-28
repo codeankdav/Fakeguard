@@ -19,7 +19,7 @@ import { runVerification } from "../services/verification/run-verification";
 import { createVerificationBudget, createVerificationInvestigationId } from "../services/verification/budget";
 import { ArticleExtractionError } from "../services/inference/url-html-extraction";
 import {
-  extractArticleTextFromUrl,
+  extractArticleSourceFromUrl,
 } from "../services/inference/url-inference.service";
 
 const router = Router();
@@ -137,8 +137,15 @@ router.post("/", requireAuth, async (req: any, res) => {
   }
 
   let textToAnalyze = content;
+  let extractedTitle: string | undefined;
+  let finalSourceUrl = url ?? undefined;
   try {
-    textToAnalyze = textToAnalyze || (url ? await extractArticleTextFromUrl(url) : undefined);
+    if (!textToAnalyze && url) {
+      const source = await extractArticleSourceFromUrl(url);
+      textToAnalyze = source.text;
+      extractedTitle = source.title;
+      finalSourceUrl = source.finalUrl;
+    }
   } catch (err: any) {
     if (err instanceof ArticleExtractionError) {
       return res.status(422).json({
@@ -172,8 +179,9 @@ router.post("/", requireAuth, async (req: any, res) => {
     assessments: [],
     summary: { schemaVersion: "1.0", status: "unavailable", counts: { supported: 0, contradicted: 0, mixed: 0, insufficient_evidence: 0, unavailable: 0 }, text: "Live verification is disabled by feature flag." },
   };
+  const evidenceFirstPreview = isVerificationEnabled() && process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "feature/v1.1-verification";
   const inferenceStartedAt = Date.now();
-  try {
+  if (!evidenceFirstPreview) try {
     analysis = await analyzeTextWithLLM(textToAnalyze, {
       url: url ?? undefined,
       title: title ?? undefined,
@@ -222,11 +230,23 @@ router.post("/", requireAuth, async (req: any, res) => {
       const verificationKey = process.env.GROQ_API_KEY?.trim();
       const verificationBudget = createVerificationBudget();
       verification = verificationKey && verificationBudget
-        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), createVerificationInvestigationId())
+        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), createVerificationInvestigationId(), {submittedUrl: finalSourceUrl})
         : { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification is enabled but its provider credential or atomic budget is unavailable." } };
     } catch {
       verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification configuration is incomplete. No source search was performed." } };
     }
+  }
+
+  // On the authorized preview, use the evidence workflow as the report source.
+  // The legacy database verdict and score are compatibility fields, not claim judgments.
+  if (evidenceFirstPreview) {
+    analysis = {
+      title: extractedTitle ?? verification.claims[0]?.text ?? textToAnalyze.slice(0, 120),
+      verdict: "uncertain",
+      confidenceScore: 0,
+      explanation: verification.summary.text,
+      evidence: [], redFlags: [], positiveIndicators: [],
+    };
   }
 
   const [article] = await db

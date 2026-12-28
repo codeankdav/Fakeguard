@@ -55,6 +55,7 @@ export interface FactCheckProvider {
 export interface VerificationOptions {
   signal?: AbortSignal;
   maxClaims?: number;
+  submittedUrl?: string;
   maxSearches?: number;
   maxEvidenceFetches?: number;
   concurrency?: number;
