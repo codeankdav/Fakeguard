@@ -30,3 +30,17 @@ Additional URL tests on the same build:
 - 101 local tests, 96 passed, 5 isolated integration tests skipped. Full API typechecking remains blocked by the pre-existing stale linked workspace database export, no new diagnostics. Diff check passed.
 
 Remaining: live retests of revised paths, broader second-source coverage for pressure/altitude, Canada, Olympics, NASA and CERN. Retain the existing caps and abstain when decisive corroboration is missing. No production access or paid provider.
+
+## Live follow-up on the repaired preview
+
+Source commit `1e3bcc0`, deployment `dpl_9WipqJ1XNfAkget9oVRi6RPEaBbo`, Ready, canonical verification branch alias assigned. Signed-in browser saved and inspected these targeted independent results:
+
+| Case | Record | Outcome | Actual cited evidence |
+|---|---:|---|---|
+| F01 | 60 | Contradicted (correct) | Public NIH/NCBI PubChem periodic-table row for gold, symbol Au, atomic number 79; Wikipedia Gold. |
+| M01 | 61 | Mixed (correct) | WorldAtlas and Geology.com establish larger polar deserts; Wikipedia Sahara states largest hot desert. Explicit supported premise and contradicted conclusion. |
+| F03 | 62 | Contradicted (correct) | NOAA Ocean Explorer's Pacific size page and Wikipedia Pacific Ocean both state largest ocean. |
+| U02 | 63 | Insufficient evidence (URL retrieval repaired) | German government article saved successfully. Berlin government and Wikipedia confirm 9 November 1989, but precise elapsed duration in extracted claim was not independently substantiated. The report abstained. |
+| M03 | 64 | Mixed (correct) | Wikipedia Water states boiling point at sea level and dependence on altitude. A single source covers both components; decisive supported/contradicted outcomes still require two independent publishers. |
+
+Using the latest observed result for each of the nine cases across the two builds, six now match (6/9, 66.7%). This is a targeted development follow-up, not a fresh nine-case score for the final commit. Water standard pressure, Olympics and Canada remain inconclusive. All three additional public article URLs have now produced saved reports across the two builds; the central claims in all three remain insufficiently corroborated. The pre-specified full benchmark score for commit 3a35f69 remains 2/9. No further live reports were submitted because prior and current submissions together approach the existing daily estimated token ceiling at worst-case reservations. Neither caps nor flags were changed. Original worktree status counts remain 148 and 11; isolated recovery checkout contains only the authorized preview commits.
