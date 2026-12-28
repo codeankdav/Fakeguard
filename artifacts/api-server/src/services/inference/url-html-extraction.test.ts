@@ -61,3 +61,9 @@ test("reads short public institutional announcements with one substantial paragr
   const html = `<main><h1>Public announcement</h1><p>${paragraph} The public statement also describes the date and location.</p></main>`;
   assert.match(extractArticleDocument(html,"https://agency.example/announcement").text,/Researchers reported/);
 });
+
+test("declared article with publisher-specific wrappers excludes site-wide navigation from listing detection",()=>{
+ const links=Array.from({length:30},(_,n)=>`<a href="/n${n}">Link</a>`).join("");
+ const html=`<html><head><meta property="og:type" content="article"><meta property="og:title" content="Public historical account"></head><body><div>${links}</div><div class="publisher-article"><h1>Public historical account</h1><p>${paragraph}</p><p>${paragraph}</p><p>${paragraph}</p></div></body></html>`;
+ assert.match(extractArticleDocument(html,"https://agency.example/history/page").text,/Researchers reported/);
+});

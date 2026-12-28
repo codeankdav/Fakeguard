@@ -59,7 +59,11 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
       const institutional = /\.(gov|gov\.[a-z]{2}|gouv\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(url.hostname);
       const planning = /\b(target|planned|schedule|scheduled|prelaunch|upcoming|delay|delayed|postponed|expected)\b/i.test(title);
       const qualifierOverlap = overlap(qualifiers, claimQualifiers(title));
-      const score = titleOverlap * 4 + contextOverlap * 2 + qualifierOverlap * 12 + (institutional ? 6 : 0) - (planning ? 8 : 0);
+      // A title about the measured property is more relevant than a title about an unrelated aspect of the same subject.
+      const sizeClaim = /\b(?:area|size|largest|smallest|bigger|smaller)\b/i.test(claim);
+      const sizeTitle = /\b(?:area|size|square|how big|how large|geographic|geography)\b/i.test(title);
+      const propertyBonus = sizeClaim && sizeTitle ? 8 : 0;
+      const score = titleOverlap * 4 + contextOverlap * 2 + qualifierOverlap * 12 + propertyBonus + (institutional ? 6 : 0) - (planning ? 8 : 0);
       candidates.push({url:url.href,title,publisher:url.hostname,score});
     } catch { continue; }
   }
@@ -76,6 +80,9 @@ export function subjectQuery(query: string, claim: string): string {
   if (identifier) return identifier;
   const words=query.trim().split(/\s+/).filter(word => word && !/^(?:first|second|third|largest|smallest|modern|former|latest|most|new|the|a|an)$/i.test(word)).slice(0,3);
   if (!words.length) return '';
+  const capitalized = claim.match(/\b[A-Z][a-zA-Z-]+(?:\s+(?:of\s+|the\s+)?[A-Z][a-zA-Z-]+){1,3}\b/g) ?? [];
+  const named = capitalized.map(phrase=>phrase.replace(/^The\s+/, "")).find(phrase => phrase.split(/\s+/)[0].toLowerCase() === words[0].toLowerCase());
+  if (named) return named.slice(0, 120);
   let result=words[0];
   for (const word of words.slice(1)) {
     const phrase=`${result} ${word}`;

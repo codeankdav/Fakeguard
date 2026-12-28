@@ -200,3 +200,10 @@ test("single-source context is cited only for an explicit insufficient-evidence 
   const client={chat:{completions:{create:async()=>({choices:[{message:{content:JSON.stringify({assessments:[{claimId:"c",outcome:"insufficient_evidence",citationIds:["e"],rationale:"One source describes arrival."}]})}}]})}}};
   const result=await adjudicateEvidence(claims,evidence,client);assert.equal(result.assessments[0].outcome,"insufficient_evidence");assert.deepEqual(result.assessments[0].citationIds,["e"]);
 });
+
+test("opposite validated premise and conclusion assessments produce a mixed claim outcome", async () => {
+ const claim={id:"c",text:"The river crosses two regions, so it is the longest river in the country.",type:"factual" as const};
+ const evidence=[{id:"a",claimId:"c",sourceUrl:"https://one.example/report",retrievedPassage:"The river crosses two areas but is not the longest.",retrievedAt:new Date().toISOString(),status:"retrieved" as const}];
+ const client={chat:{completions:{create:async()=>({choices:[{message:{content:JSON.stringify({assessments:[{claimId:"c",outcome:"contradicted",citationIds:["a"],premiseOutcome:"supported",conclusionOutcome:"contradicted",premiseCitationIds:["a"],conclusionCitationIds:["a"],rationale:"The true premise leads to a false conclusion."}]})}}]})}}};
+ const result=await adjudicateEvidence([claim],evidence,client);assert.equal(result.summary.status,"mixed");assert.deepEqual(result.assessments[0].citationIds,["a"]);
+});

@@ -12,14 +12,18 @@ function candidateScore($: CheerioAPI, element: any): number { const node = $(el
 export function pathnameLooksLikeHomepage(url?: string): boolean { if (!url) return false; try { const path = new URL(url).pathname.replace(/\/+$/, ""); return path === "" || /^\/(home|index)(?:\.[a-z]+)?$/i.test(path); } catch { return false; } }
 export function extractArticleDocument(body: string, sourceUrl?: string, maxChars = MAX_TEXT_CHARS): ArticleDocument {
   if (!body || body.trim().length < 50) throw new ArticleExtractionError("ARTICLE_EXTRACTION_FAILED", "The page did not contain readable HTML.");
-  const $ = load(body); const title = metadata($, "meta[property='og:title']") ?? metadata($, "h1") ?? metadata($, "title"); removeNonContent($);
+  const $ = load(body); const title = metadata($, "meta[property='og:title']") ?? metadata($, "h1") ?? metadata($, "title");
+  const declaredArticle = $("meta[property='og:type']").attr("content")?.toLowerCase() === "article";
+  removeNonContent($);
   const rawText = cleanText($("body").text());
   if (pathnameLooksLikeHomepage(sourceUrl)) throw new ArticleExtractionError("HOMEPAGE_NOT_ARTICLE", "This URL is a homepage. Open an individual article before analyzing it.");
-  const best = $("article, [itemprop='articleBody'], main, [role='main'], .article-body, .story-body, .story-content, .entry-content, .post-content").toArray().map((element) => ({ element, score: candidateScore($, element) + ($(element).is("article, [itemprop='articleBody'], .article-body, .story-body, .story-content, .entry-content, .post-content") ? 2000 : 0) })).sort((a, b) => b.score - a.score)[0]?.element
+  const primary = "article, [itemprop='articleBody'], main, [role='main'], .article-body, .story-body, .story-content, .entry-content, .post-content";
+  const declaredContainers = declaredArticle ? ", [class*='-article'], [class*='-richtext'], [id$='_content'], #content" : "";
+  const best = $(primary + declaredContainers).toArray().map((element) => ({ element, score: candidateScore($, element) + ($(element).is("article, [itemprop='articleBody'], .article-body, .story-body, .story-content, .entry-content, .post-content") ? 2000 : 0) })).sort((a, b) => b.score - a.score)[0]?.element
     ?? ($("body p").length >= 2 && $("body a").length <= 20 ? $("body")[0] : undefined);
   const paragraphs = best ? $(best).find("p").toArray().map((p) => cleanText($(p).text())).filter((text) => text.length >= 25) : [];
   const text = paragraphs.length ? paragraphs.join("\n\n") : cleanText(best ? $(best).text() : "");
-  const links = $("a").length; const headings = $("h1, h2, h3").length;
+  const links = best ? $(best).find("a").length : $("a").length; const headings = best ? $(best).find("h1, h2, h3").length : $("h1, h2, h3").length;
   if (links > 20 && headings >= 4 && paragraphs.length < 5) throw new ArticleExtractionError("SECTION_LISTING_NOT_ARTICLE", "This page appears to be a section or story listing. Open an individual article before analyzing it.");
   const shortPublicArticle = Boolean(best && title && paragraphs.length >= 1 && text.length >= 150 && links <= 12 && !REJECTION_PATTERNS.some(pattern => pattern.test(rawText)));
   if (!best || (!shortPublicArticle && (text.length < 300 || paragraphs.length < 2))) {

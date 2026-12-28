@@ -48,7 +48,7 @@ test('public agency lookup uses fixed HTTPS endpoint and rejects non-agency resu
 
 test('agency search is charged to the shared cap and reserves direct plus distinct evidence',async()=>{
  const old=process.env.TRUSTSHIELD_VERIFICATION_ENABLED;process.env.TRUSTSHIELD_VERIFICATION_ENABLED='true';const kinds:string[]=[];let authorityCalls=0;
- try{const result=await verifyClaims([{id:'c',text:'Public claim',type:'factual'}],{search:{search:async()=>[{url:'https://en.wikipedia.org/wiki/Public_claim',authorityHint:'nasa'},{url:'https://example.org/review'}],searchAuthority:async()=>{authorityCalls++;return [{url:'https://www.nasa.gov/report'}];}},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Real fixture passage for public claim.'})});assert.equal(authorityCalls,1);assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.equal(result.evidence.length,3);assert.ok(result.evidence.some(e=>e.independentSourceKey==='nasa.gov'));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
+ try{const result=await verifyClaims([{id:'c',text:'Public moon claim',type:'factual'}],{search:{search:async()=>[{url:'https://en.wikipedia.org/wiki/Public_claim',authorityHint:'nasa'},{url:'https://example.org/review'}],searchAuthority:async()=>{authorityCalls++;return [{url:'https://www.nasa.gov/report'}];}},factCheck:{search:async()=>[]}},{maxSearches:3,maxEvidenceFetches:3,globalBudget:{reserve:async kind=>{kinds.push(kind);return true;}},fetchText:async url=>({url,contentType:'text/plain',body:'Real fixture passage for public claim.'})});assert.equal(authorityCalls,1);assert.deepEqual(kinds,['search','fact_check','search','evidence','evidence','evidence']);assert.equal(result.evidence.length,3);assert.ok(result.evidence.some(e=>e.independentSourceKey==='nasa.gov'));}finally{if(old===undefined)delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;else process.env.TRUSTSHIELD_VERIFICATION_ENABLED=old;}
 });
 
 
@@ -98,4 +98,8 @@ test('a numbered named subject and ordinal outrank broad country references', ()
  assert.equal(rankCitationCandidates(wikitext,claim)[0].url,'https://science.example/rank');
  const text='Aurora-7 was the fourth country to land. '+('General national health and mission news from the country. '.repeat(150));
  assert.match(selectRelevantPassage(text,claim),/fourth country/);
+});
+
+test('a complete proper-noun subject prevents a generic adjacent topic from satisfying discovery',()=>{
+ assert.equal(subjectQuery('Pacific Atlantic Ocean surface area','The Pacific Ocean covers a smaller total surface area than the Atlantic Ocean.'),'Pacific Ocean');
 });
