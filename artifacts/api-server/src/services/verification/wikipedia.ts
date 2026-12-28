@@ -98,8 +98,8 @@ function searchPages(body:any): any[] {
   return pages.filter((page:any)=>typeof page.title==='string' && page.title.length<=240 && !page.missing).sort((a:any,b:any)=>(a.index??99)-(b.index??99));
 }
 export class WikipediaSearchProvider implements SearchProvider {
-  async search(query: string, options: { signal?: AbortSignal; limit?: number; claimText?: string } = {}): Promise<SearchResult[]> {
-    const limit = Math.min(3, Math.max(1, options.limit ?? 3));
+  async search(query: string, options: { signal?: AbortSignal; limit?: number; claimText?: string; excludePublisher?: string } = {}): Promise<SearchResult[]> {
+    const limit = Math.min(6, Math.max(1, options.limit ?? 3));
     const body = await wikipediaJson({action:'query', generator:'search', gsrsearch:query.slice(0,240), gsrlimit:'2', gsrnamespace:'0', prop:'revisions', rvprop:'content', rvslots:'main'}, options.signal);
     const sorted = searchPages(body);
     const wiki: SearchResult[] = sorted.map((page: any)=>({url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'}));
@@ -108,16 +108,22 @@ export class WikipediaSearchProvider implements SearchProvider {
     const referencesNASA = references.some(reference => publisherDomain(new URL(reference.url).hostname) === "nasa.gov" && overlap(terms(options.claimText ?? query), terms(reference.title ?? "")) >= 2);
     references.sort((a,b)=>b.score-a.score);
     const domains = new Set<string>();
-    const selected = references.filter(reference=>{const domain=publisherDomain(new URL(reference.url).hostname);if(domains.has(domain))return false;domains.add(domain);return true;});
-    return [...selected.slice(0,2), ...wiki].slice(0,limit).map(result=>referencesNASA ? { ...result, authorityHint: 'nasa' } : result);
+    const selected = references.filter(reference=>{const domain=publisherDomain(new URL(reference.url).hostname);if(domain===options.excludePublisher||domains.has(domain))return false;domains.add(domain);return true;});
+    return [...selected.slice(0,2), ...wiki, ...selected.slice(2)].slice(0,limit).map(result=>referencesNASA ? { ...result, authorityHint: 'nasa' } : result);
   }
-  async searchSubject(query:string, options:{signal?:AbortSignal;claimText?:string}={}):Promise<SearchResult[]> {
-    const subject=subjectQuery(query, options.claimText??query);
+  async searchSubject(query:string, options:{signal?:AbortSignal;claimText?:string;excludePublisher?:string}={}):Promise<SearchResult[]> {
+    const claim = options.claimText ?? query;
+    const primary = subjectQuery(query, claim);
+    // For URL verification, seek references attached to another specific entity or event in the claim.
+    const entities = (claim.match(/\b[A-Z][a-zA-Z-]+(?:\s+(?:of\s+|the\s+)?[A-Z][a-zA-Z-]+){1,3}\b|\b[A-Z][a-zA-Z-]+\s+\d{1,3}\b/g) ?? []).map(value=>value.replace(/^The /, ""));
+    const alternative = options.excludePublisher ? entities.find(value=>/\d/.test(value) && !primary.toLowerCase().includes(value.toLowerCase())) ?? entities.find(value=>!primary.toLowerCase().includes(value.toLowerCase()) && !value.toLowerCase().includes(primary.toLowerCase())) : undefined;
+    const subject = alternative ?? primary;
     if(!subject)return [];
-    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
+    const year = alternative ? claim.match(/\b(?:18|19|20)\d{2}\b/)?.[0] : undefined;
+    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:alternative ? `${subject} ${primary} ${year ?? ''}`.trim() : subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
     const page=searchPages(body)[0];
-    if(!page || !page.title.replace(/[‐‑‒–—−]/g,"-").toLowerCase().includes(subject.toLowerCase()))return [];
-    const references=rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content??'',options.claimText??query);
+    if(!page || !page.title.replace(/[‐‑‒–—−]/g,"-").toLowerCase().includes((alternative ? subject.split(/\s+/)[0] : subject).toLowerCase()))return [];
+    const references=rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content??'',options.claimText??query).filter(reference=>publisherDomain(new URL(reference.url).hostname)!==options.excludePublisher && (!alternative || overlap(terms(claim),terms(reference.title ?? '')) >= 2));
     return [{url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'},...references.slice(0,3)];
   }
   async searchAuthority(query: string, options: { signal?: AbortSignal; claimText?: string } = {}): Promise<SearchResult[]> {
