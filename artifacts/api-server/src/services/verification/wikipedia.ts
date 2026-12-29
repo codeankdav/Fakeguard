@@ -107,7 +107,8 @@ export function subjectQuery(query: string, claim: string): string {
   let result=words[0];
   for (const word of words.slice(1)) {
     const phrase=`${result} ${word}`;
-    if (!claim.toLowerCase().includes(phrase.toLowerCase()) || !/^[A-Z0-9]/.test(word)) break;
+    const descriptiveNoun = result === words[0] && /^(?:human|marine|oceanic|atmospheric|planetary|terrestrial|axial|orbital|mammalian|chemical|electrical|mechanical|thermal)$/i.test(result);
+    if (!claim.toLowerCase().includes(phrase.toLowerCase()) || (!descriptiveNoun && !/^[A-Z0-9]/.test(word))) break;
     result=phrase;
   }
   return result.slice(0,120);

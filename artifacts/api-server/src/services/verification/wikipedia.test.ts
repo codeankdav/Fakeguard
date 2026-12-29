@@ -131,3 +131,8 @@ test('NASA-submitted launch uses one bounded independent ESA search and rejects 
  globalThis.fetch=async(input,init)=>{const url=new URL(String(input));assert.equal(url.origin,'https://www.esa.int');assert.equal(url.pathname,'/api/search');assert.equal(url.searchParams.get('q'),'Star liftoff Aurora-7');assert.equal(init?.redirect,'error');return new Response(JSON.stringify({hits:{articles:{results:[{title:'North Star liftoff on Aurora-7',date:'12 Mar. 2010',cta:[{url:'/articles/north-star-liftoff'}]},{title:'North Star liftoff on Aurora-7',cta:[{url:'https://evil.example/articles/fake'}]}]}}}));};
  try{const results=await new WikipediaSearchProvider().searchAuthority('North Star Observatory launched 2010',{claimText:'The North Star Observatory launched on 12 March 2010 on an Aurora-7 rocket.',excludePublisher:'nasa.gov'});assert.equal(results.length,1);assert.equal(results[0].url,'https://www.esa.int/articles/north-star-liftoff');}finally{globalThis.fetch=original;}
 });
+
+test('common descriptive modifiers retain the actual noun in subject fallback',()=>{
+ assert.equal(subjectQuery('human heart chambers','A typical adult human heart has chambers.'),'human heart');
+ assert.equal(subjectQuery('marine mammal habitat','A marine mammal lives in the ocean.'),'marine mammal');
+});

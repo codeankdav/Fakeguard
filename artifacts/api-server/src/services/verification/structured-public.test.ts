@@ -24,3 +24,10 @@ test("surface-area ranking excludes regional aggregates and refuses insufficient
  assert.match(result,/Rank calculated among 190 reporting countries and territories/);assert.match(result,new RegExp(`1\\. Region ${codes[0]}`));assert.doesNotMatch(result,/European Union/);
  assert.equal(extractWorldBankArea(JSON.stringify([{pages:1},rows.slice(0,2)]),"Region AA is the largest country by area."),"");
 });
+
+test('planetary reference discovery selects official NASA facts pages across the solar system',()=>{
+ const planets=['Mercury','Venus','Earth','Mars','Jupiter','Saturn','Uranus','Neptune'];
+ for(const planet of planets){const result=structuredCandidates(`${planet} has a particular orbital period.`);assert.equal(result.length,1);assert.equal(new URL(result[0].url).hostname,'science.nasa.gov');assert.match(new URL(result[0].url).pathname,new RegExp(`^/${planet.toLowerCase()}/.*facts/`));}
+ assert.equal(structuredCandidates('Mars mission spacecraft landed in 2021.').length,0);
+ assert.equal(structuredCandidates('Mercury is a chemical element.').length,0);
+});

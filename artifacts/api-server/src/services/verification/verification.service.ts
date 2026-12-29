@@ -1,5 +1,5 @@
 import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers, datedEventSubject } from './wikipedia.ts';
-import { structuredCandidates, olympicEditionUrl, fetchStructuredEvidence } from "./structured-public.ts";
+import { structuredCandidates, olympicEditionUrl, fetchStructuredEvidence, planetReferenceCandidate } from "./structured-public.ts";
 import { PERIODIC_TABLE_URL, periodicTableCandidate, fetchPeriodicTableEvidence } from "./pubchem.ts";
 import { randomUUID } from "node:crypto";
 import { safeFetchText, SafeFetchError } from "../../lib/safe-fetch.ts";
@@ -218,7 +218,8 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     if(settled.length && !results.length) throw (settled[0] as PromiseRejectedResult).reason;
     const discovered = results.slice().reverse().flat().filter((item) => !item.matchedClaim || isExactClaimMatch(claim.text, item));
     let ranked = discovered;
-    const agencyRelevant = discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
+    const directPlanetaryReference = submittedPublisher !== "nasa.gov" && Boolean(planetReferenceCandidate(query));
+    const agencyRelevant = !directPlanetaryReference && discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
     if (providers.search?.searchAuthority && agencyRelevant && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId ?? 'request',options.tokenCost ?? 250)) {
       searchCalls++;
       try {

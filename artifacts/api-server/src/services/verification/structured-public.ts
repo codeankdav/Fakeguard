@@ -7,8 +7,25 @@ const WORLD_BANK_ORIGIN = "https://api.worldbank.org";
 const SURFACE_AREA_INDICATOR = "AG.SRF.TOTL.K2";
 const userAgent = "TrustShield/1.1 (+https://github.com/codeankdav/Fakeguard)";
 
+// Published navigation links from NASA Science's planetary reference pages.
+// These identify public reference documents; no conclusions or values are encoded.
+const PLANET_FACT_PATHS: Record<string, string> = {
+  mercury: '/mercury/facts/', venus: '/venus/venus-facts/', earth: '/earth/facts/', mars: '/mars/facts/',
+  jupiter: '/jupiter/jupiter-facts/', saturn: '/saturn/facts/', uranus: '/uranus/facts/', neptune: '/neptune/neptune-facts/',
+};
+export function planetReferenceCandidate(claim: string): SearchResult | undefined {
+  const subject = claim.match(/^\s*(?:the planet\s+)?(Mercury|Venus|Earth|Mars|Jupiter|Saturn|Uranus|Neptune)\b/i)?.[1];
+  if (!subject || !/\b(?:planet|moon|moons|satellite|satellites|orbit|orbits|orbital|rotation|rotates|temperature|hottest|coldest|atmosphere|diameter|mass|surface|gravity|rings|axis|axial)\b/i.test(claim)) return undefined;
+  if (/\b(?:launched|landed|mission|spacecraft|rocket|astronaut|announced)\b/i.test(claim)) return undefined;
+  const path = PLANET_FACT_PATHS[subject.toLowerCase()];
+  if (!path) return undefined;
+  return { url: new URL(path, 'https://science.nasa.gov').href, publisher: 'NASA Science', title: `${subject} facts` };
+}
+
 export function structuredCandidates(claim: string): SearchResult[] {
   const candidates: SearchResult[] = [];
+  const planet = planetReferenceCandidate(claim);
+  if (planet) candidates.push(planet);
   if (/\b(?:normal boiling point|standard atmospheric pressure|one atmosphere|sea level)\b/i.test(claim)) {
     const name = claim.match(/\bboiling point of\s+([a-z]+(?:\s+[a-z]+){0,2})\s+(?:is|at|equals)\b/i)?.[1]
       ?? claim.match(/\b([a-z]+)\s+boils?\s+at\b/i)?.[1];
