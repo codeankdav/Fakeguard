@@ -1,4 +1,4 @@
-import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers } from './wikipedia.ts';
+import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers, datedEventSubject } from './wikipedia.ts';
 import { structuredCandidates, olympicEditionUrl, fetchStructuredEvidence } from "./structured-public.ts";
 import { PERIODIC_TABLE_URL, periodicTableCandidate, fetchPeriodicTableEvidence } from "./pubchem.ts";
 import { randomUUID } from "node:crypto";
@@ -208,7 +208,8 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     const identifier = namedIdentifier(query);
     const submittedPublisher = options.submittedUrl ? sourceKey(options.submittedUrl) : undefined;
     const proposedQuery = sanitizeSearchQuery(claim.searchQuery || query);
-    const queryKeywords = identifier ? sanitizeSearchQuery(`${identifier} ${proposedQuery.replace(/[‐‑‒–—−]/g, "-").replace(new RegExp(identifier, "ig"), " ")}`) : proposedQuery;
+    const dated = submittedPublisher ? datedEventSubject(query) : undefined;
+    const queryKeywords = dated ? sanitizeSearchQuery(`${dated.subject} ${dated.event} ${dated.year}`) : identifier ? sanitizeSearchQuery(`${identifier} ${proposedQuery.replace(/[‐‑‒–—−]/g, "-").replace(new RegExp(identifier, "ig"), " ")}`) : proposedQuery;
     const providersToUse: Promise<SearchResult[]>[] = [];
     if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(queryKeywords, { signal, limit: submittedPublisher ? 6 : 3, claimText: query, excludePublisher: submittedPublisher })); }
     if (providers.factCheck && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
@@ -217,13 +218,13 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     if(settled.length && !results.length) throw (settled[0] as PromiseRejectedResult).reason;
     const discovered = results.slice().reverse().flat().filter((item) => !item.matchedClaim || isExactClaimMatch(claim.text, item));
     let ranked = discovered;
-    const agencyRelevant = submittedPublisher !== "nasa.gov" && discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
+    const agencyRelevant = discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
     if (providers.search?.searchAuthority && agencyRelevant && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId ?? 'request',options.tokenCost ?? 250)) {
       searchCalls++;
       try {
-        const primary = await providers.search.searchAuthority(queryKeywords, {signal,claimText:query});
+        const primary = await providers.search.searchAuthority(queryKeywords, {signal,claimText:query,excludePublisher:submittedPublisher});
         if(primary.length) {
-          const independent = discovered.filter(item=>sourceKey(item.url)!=='nasa.gov');
+          const independent = discovered.filter(item=>sourceKey(item.url)!=='nasa.gov' && sourceKey(item.url)!==sourceKey(primary[0].url));
           const wiki = independent.find(item=>wikipediaTitle(item.url));
           const external = independent.find(item=>!wikipediaTitle(item.url));
           // Reserve a slot for directly retrieved agency evidence and distinct corroboration.
@@ -233,7 +234,7 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     }
     // Non-agency topics can use the same spare search slot to find an entity's prose page.
     const wikiCandidate=discovered.find(item=>wikipediaTitle(item.url));
-    const entityTerm=subjectQuery(queryKeywords, query).toLowerCase();
+    const entityTerm=(dated?.subject ?? subjectQuery(queryKeywords, query)).toLowerCase();
     const candidateTitle = wikiCandidate?.title?.replace(/[‐‑‒–—−]/g,"-").toLowerCase() ?? "";
     const claimYear = query.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
     const datedMatch = Boolean(claimYear && candidateTitle.includes(claimYear) && candidateTitle.includes(entityTerm.split(/\s+/)[0]));
@@ -247,7 +248,10 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
           const external=[...subject,...discovered].filter(item=>!wikipediaTitle(item.url));
           const domains=new Set<string>();
           const distinct=external.filter(item=>{const key=sourceKey(item.url);if(domains.has(key))return false;domains.add(key);return true;});
-          ranked=[...(wiki?[wiki]:[]),...distinct,...discovered];
+          // Prefer independently discovered public institutional records for dated URL events.
+          // A publisher classification changes retrieval order only; it cannot establish a verdict.
+          const institutional = dated && submittedPublisher ? distinct.filter(item=>/\.(?:gov|gov\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(new URL(item.url).hostname) || ['berlin.de','hdg.de'].includes(sourceKey(item.url))) : [];
+          ranked=[...(wiki?[wiki]:[]),...institutional,...distinct,...discovered];
         }
       }catch{ /* Preserve evidence candidates found by the original search. */ }
     }
@@ -320,13 +324,19 @@ export function selectRelevantPassage(text: string, claim: string): string {
   const frequencies = new Map<string,number>();
   for (const word of documentTokens) frequencies.set(word,(frequencies.get(word) ?? 0)+1);
   const qualifiers = claimQualifiers(claim);
+  const reported = claim.match(/\b(?:announced|said|stated|declared|reported|replied)\s+that\s+(.+)$/i)?.[1];
+  const phrases = reported ? reported.toLowerCase().match(/[a-z]+/g) ?? [] : [];
+  const pairs = phrases.slice(0,-1).map((word,i)=>`${word} ${phrases[i+1]}`).filter(pair=>!/^the | of$|^of |^to | to$|^would | would$/.test(pair));
   let bestStart = 0, bestScore = -1;
   for(let start=0;start<text.length;start+=200){
-    const rawWindow = text.slice(start,start+600);
+    const rawWindow = text.slice(start,start+MAX_PASSAGE_CHARS);
     const window = new Set(rawWindow.toLowerCase().match(/\b[a-z0-9]+\b/g) ?? []);
     const qualifierMatches = [...claimQualifiers(rawWindow)].filter(value=>qualifiers.has(value)).length;
-    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5;
-    if(score>bestScore){bestScore=score;bestStart=Math.max(0,start-300);}
+    const normalized = rawWindow.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\btakes\b/g,'take');
+    const phraseMatches = pairs.filter(pair=>normalized.includes(pair)).length;
+    const quotedEnding = phrases.length >= 2 && normalized.includes(phrases.slice(-2).join(" "));
+    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0);
+    if(score>bestScore){bestScore=score;bestStart=start;}
   }
   return text.slice(bestStart,bestStart+MAX_PASSAGE_CHARS);
 }

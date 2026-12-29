@@ -85,6 +85,17 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
 export function namedIdentifier(text: string): string | undefined {
   return text.replace(/[‐‑‒–—−]/g, "-").match(/\b[A-Za-z][A-Za-z0-9]{2,}-\d+[A-Za-z]?\b/)?.[0];
 }
+// The actor or object before a dated event predicate is the primary search subject.
+// A vehicle, venue or person mentioned afterward should not displace it.
+export function datedEventSubject(claim: string): { subject: string; event: string; year: string } | undefined {
+  const year = claim.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
+  const event = claim.match(/\b(launched|landed|opened|fell|occurred|took place|were held|was held|announced|signed|won)\b/i);
+  if (!year || !event || event.index === undefined) return undefined;
+  const prefix = claim.slice(0, event.index).trim().replace(/^(?:The|A|An)\s+/i, "").replace(/^[A-Z][A-Za-z]+[’']s\s+/, "");
+  const subject = prefix.match(/^([A-Z][A-Za-z0-9-]+(?:\s+(?:(?:of|the)\s+)?[A-Z][A-Za-z0-9-]+){1,5})$/)?.[1];
+  if (!subject) return undefined;
+  return { subject, event: event[1], year };
+}
 export function subjectQuery(query: string, claim: string): string {
   const identifier = namedIdentifier(claim);
   if (identifier) return identifier;
@@ -123,20 +134,23 @@ export class WikipediaSearchProvider implements SearchProvider {
   }
   async searchSubject(query:string, options:{signal?:AbortSignal;claimText?:string;excludePublisher?:string}={}):Promise<SearchResult[]> {
     const claim = options.claimText ?? query;
-    const primary = subjectQuery(query, claim);
+    const dated = options.excludePublisher ? datedEventSubject(claim) : undefined;
+    const primary = dated?.subject ?? subjectQuery(query, claim);
     // For URL verification, seek references attached to another specific entity or event in the claim.
     const entities = (claim.match(/\b[A-Z][a-zA-Z-]+(?:\s+(?:of\s+|the\s+)?[A-Z][a-zA-Z-]+){1,3}\b|\b[A-Z][a-zA-Z-]+\s+\d{1,3}\b/g) ?? []).map(value=>value.replace(/^The /, ""));
-    const alternative = options.excludePublisher ? entities.find(value=>/\d/.test(value) && !primary.toLowerCase().includes(value.toLowerCase())) ?? entities.find(value=>!primary.toLowerCase().includes(value.toLowerCase()) && !value.toLowerCase().includes(primary.toLowerCase())) : undefined;
+    const alternative = options.excludePublisher && !dated ? entities.find(value=>/\d/.test(value) && !primary.toLowerCase().includes(value.toLowerCase())) ?? entities.find(value=>!primary.toLowerCase().includes(value.toLowerCase()) && !value.toLowerCase().includes(primary.toLowerCase())) : undefined;
     const subject = alternative ?? primary;
     if(!subject)return [];
     const year = alternative ? claim.match(/\b(?:18|19|20)\d{2}\b/)?.[0] : undefined;
-    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:alternative ? `${subject} ${primary} ${year ?? ''}`.trim() : subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
+    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:dated ? `${dated.subject} ${dated.event} ${dated.year}` : alternative ? `${subject} ${primary} ${year ?? ''}`.trim() : subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
     const page=searchPages(body)[0];
     if(!page || !page.title.replace(/[‐‑‒–—−]/g,"-").toLowerCase().includes((alternative ? subject.split(/\s+/)[0] : subject).toLowerCase()))return [];
     const references=rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content??'',options.claimText??query).filter(reference=>publisherDomain(new URL(reference.url).hostname)!==options.excludePublisher && (!alternative || overlap(terms(claim),terms(reference.title ?? '')) >= 2));
     return [{url:`https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ','_'))}`,title:page.title,publisher:'Wikipedia'},...references.slice(0,3)];
   }
-  async searchAuthority(query: string, options: { signal?: AbortSignal; claimText?: string } = {}): Promise<SearchResult[]> {
+  async searchAuthority(query: string, options: { signal?: AbortSignal; claimText?: string; excludePublisher?: string } = {}): Promise<SearchResult[]> {
+    if (options.excludePublisher === 'nasa.gov') return this.searchEuropeanSpaceAgency(query, options);
+
     const year = options.claimText?.match(/\b(?:19|20)\d{2}\b/)?.[0];
     const topic = query.replace(/\b\d{1,2}\s+(?=January|February|March|April|May|June|July|August|September|October|November|December)/gi,' ').replace(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2}\b)?/gi,' ').replace(/\b(?:19|20)\d{2}\b/g,' ').replace(/\s+/g,' ').trim();
     const url = new URL('https://www.nasa.gov/wp-json/wp/v2/search');
@@ -159,6 +173,42 @@ export class WikipediaSearchProvider implements SearchProvider {
       }catch{return [];}
     }).sort((a:any,b:any)=>b.score-a.score).slice(0,2);
   }
+  private async searchEuropeanSpaceAgency(query: string, options: { signal?: AbortSignal; claimText?: string }): Promise<SearchResult[]> {
+    const claim = options.claimText ?? query;
+    const dated = datedEventSubject(claim);
+    const subject = dated?.subject ?? subjectQuery(query, claim);
+    // Agency search is broad: retain the distinctive mission name and event term.
+    const names = subject.split(/\s+/).filter(word => !/^(?:space|telescope|observatory|satellite|mission|spacecraft|probe|rocket)$/i.test(word));
+    const vehicle = claim.match(/\b(?:on|aboard|using)\s+(?:an?\s+)?([A-Z][A-Za-z]+(?:[- ]\d+[A-Za-z]?)?)\s+rocket\b/)?.[1];
+    const event = dated?.event === 'launched' ? 'liftoff' : dated?.event ?? '';
+    const url = new URL('https://www.esa.int/api/search');
+    url.searchParams.set('q', [names.at(-1) ?? subject, event, vehicle].filter(Boolean).join(' ').slice(0, 120));
+    url.searchParams.set('category', 'news');
+    const response = await fetch(url, { redirect: 'error', headers: { accept: 'application/json', 'user-agent': 'TrustShield/1.1 (+https://github.com/codeankdav/Fakeguard)' }, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000) });
+    if (!response.ok || !response.body) throw new VerificationProviderError(response.status === 429 ? 'QUOTA_EXHAUSTED' : 'PROVIDER_FAILURE', 'Public agency search unavailable.');
+    const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
+    try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength; if (size > 128000) { await reader.cancel(); throw new VerificationProviderError('INVALID_RESPONSE', 'Public agency search too large.'); } chunks.push(part.value); } } finally { reader.releaseLock(); }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const results = body?.hits?.articles?.results;
+    if (!Array.isArray(results)) return [];
+    const keywords = terms(claim);
+    return results.slice(0, 8).flatMap((item: any, index: number) => {
+      try {
+        if (typeof item.title !== 'string' || !Array.isArray(item.cta)) return [];
+        const link = item.cta.find((entry: any) => typeof entry?.url === 'string')?.url;
+        if (!link) return [];
+        const source = new URL(link, 'https://www.esa.int');
+        if (source.protocol !== 'https:' || source.hostname !== 'www.esa.int' || source.username || source.password || source.port || !source.pathname.startsWith('/articles/')) return [];
+        const title = item.title.slice(0, 500);
+        if (overlap(keywords, terms(title)) < 2) return [];
+        const date = typeof item.date === 'string' ? Date.parse(item.date) : NaN;
+        const planning = /\b(?:planned|target|watch|upcoming|scheduled|confirmed|delay|readiness)\b/i.test(title);
+        const score = overlap(keywords, terms(title)) * 4 - index - (planning ? 12 : 0) + (dated && Number.isFinite(date) && new Date(date).getUTCFullYear() === Number(dated.year) ? 8 : 0);
+        return [{ url: source.href, title, publisher:'European Space Agency', ...(Number.isFinite(date) ? {publishedAt: new Date(date).toISOString()} : {}), score }];
+      } catch { return []; }
+    }).sort((a: any,b: any)=>b.score-a.score).slice(0, 1);
+  }
+
 }
 export function wikipediaTitle(url:string):string|null{
  try{const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.hostname!=='en.wikipedia.org'||parsed.port||parsed.username||parsed.password||!parsed.pathname.startsWith('/wiki/'))return null;const title=decodeURIComponent(parsed.pathname.slice(6)).replaceAll('_',' ');return title&&title.length<=240&&!title.includes(':')?title:null;}catch{return null;}

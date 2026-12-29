@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WikipediaSearchProvider,fetchWikipediaText,wikipediaTitle,rankCitationCandidates,subjectQuery} from './wikipedia.ts';
+import {WikipediaSearchProvider,fetchWikipediaText,wikipediaTitle,rankCitationCandidates,subjectQuery,datedEventSubject} from './wikipedia.ts';
 import {selectRelevantPassage,verifyClaims} from './verification.service.ts';
 import {createVerificationProviders} from './providers.ts';
 test('encyclopedia uses fixed endpoint and bounded results; passages come from fetched page',async()=>{
@@ -109,4 +109,25 @@ test('dated event discovery prefers contemporary reporting to an earlier plan', 
  const claim='The research probe launched on 12 March 2010.';
  const refs='The research probe launched on 12 March 2010. <ref>{{cite web |url=https://news.example/plan |title=Research probe launch |date=10 March 2010}}</ref><ref>{{cite web |url=https://science.example/report |title=Research probe launch |date=12 March 2010}}</ref>';
  assert.equal(rankCitationCandidates(refs,claim)[0].url,'https://science.example/report');
+});
+
+
+test('dated article discovery anchors the main actor rather than the vehicle', async () => {
+ const claim='The North Star Observatory launched on 12 March 2010 on an Aurora-7 rocket.';
+ assert.deepEqual(datedEventSubject(claim), {subject:'North Star Observatory',event:'launched',year:'2010'});
+ const original=globalThis.fetch;
+ globalThis.fetch=async (input)=>{const url=new URL(String(input));assert.equal(url.searchParams.get('gsrsearch'),'North Star Observatory launched 2010');return new Response(JSON.stringify({query:{pages:[{title:'North Star Observatory',revisions:[{slots:{main:{content:'Observatory launch.'}}}]}]}}));};
+ try {const result=await new WikipediaSearchProvider().searchSubject('Aurora-7 rocket', {claimText:claim,excludePublisher:'example.org'});assert.equal(result[0].url,'https://en.wikipedia.org/wiki/North_Star_Observatory');} finally {globalThis.fetch=original;}
+});
+
+test('passage selection scores the full returned window and retains reported timing',()=>{
+ const source='Background. '.repeat(200)+'The minister announced a new travel rule.'+' Earlier drafts planned implementation the next day. '.repeat(12)+' At the press conference the minister said the new rule would take effect immediately.'+' Related news. '.repeat(200);
+ const passage=selectRelevantPassage(source,'The minister announced the new travel rule would take effect immediately.');
+ assert.ok(source.includes(passage));assert.match(passage,/announced/);assert.match(passage,/immediately/);assert.ok(passage.length<=2000);
+});
+
+test('NASA-submitted launch uses one bounded independent ESA search and rejects off-host links',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async(input,init)=>{const url=new URL(String(input));assert.equal(url.origin,'https://www.esa.int');assert.equal(url.pathname,'/api/search');assert.equal(url.searchParams.get('q'),'Star liftoff Aurora-7');assert.equal(init?.redirect,'error');return new Response(JSON.stringify({hits:{articles:{results:[{title:'North Star liftoff on Aurora-7',date:'12 Mar. 2010',cta:[{url:'/articles/north-star-liftoff'}]},{title:'North Star liftoff on Aurora-7',cta:[{url:'https://evil.example/articles/fake'}]}]}}}));};
+ try{const results=await new WikipediaSearchProvider().searchAuthority('North Star Observatory launched 2010',{claimText:'The North Star Observatory launched on 12 March 2010 on an Aurora-7 rocket.',excludePublisher:'nasa.gov'});assert.equal(results.length,1);assert.equal(results[0].url,'https://www.esa.int/articles/north-star-liftoff');}finally{globalThis.fetch=original;}
 });
