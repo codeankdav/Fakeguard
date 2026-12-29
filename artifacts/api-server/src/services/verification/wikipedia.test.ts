@@ -103,3 +103,10 @@ test('a numbered named subject and ordinal outrank broad country references', ()
 test('a complete proper-noun subject prevents a generic adjacent topic from satisfying discovery',()=>{
  assert.equal(subjectQuery('Pacific Atlantic Ocean surface area','The Pacific Ocean covers a smaller total surface area than the Atlantic Ocean.'),'Pacific Ocean');
 });
+
+
+test('dated event discovery prefers contemporary reporting to an earlier plan', () => {
+ const claim='The research probe launched on 12 March 2010.';
+ const refs='The research probe launched on 12 March 2010. <ref>{{cite web |url=https://news.example/plan |title=Research probe launch |date=10 March 2010}}</ref><ref>{{cite web |url=https://science.example/report |title=Research probe launch |date=12 March 2010}}</ref>';
+ assert.equal(rankCitationCandidates(refs,claim)[0].url,'https://science.example/report');
+});

@@ -63,7 +63,17 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
       const sizeClaim = /\b(?:area|size|largest|smallest|bigger|smaller)\b/i.test(claim);
       const sizeTitle = /\b(?:area|size|square|how big|how large|geographic|geography)\b/i.test(title);
       const propertyBonus = sizeClaim && sizeTitle ? 8 : 0;
-      const score = titleOverlap * 4 + contextOverlap * 2 + qualifierOverlap * 12 + propertyBonus + (institutional ? 6 : 0) - (planning ? 8 : 0);
+      // Publication dates are discovery metadata, not evidence. Favor contemporaneous
+      // reporting of a dated event over reports written before the event occurred.
+      const claimDate = claim.match(/\b(?:\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})\b/i)?.[0];
+      const eventTime = claimDate ? Date.parse(claimDate) : NaN;
+      const publicationTime = Date.parse(citationField(ref, 'date'));
+      const datedEvent = /\b(?:launched|landed|opened|fell|occurred|took place|held|announced|signed|won)\b/i.test(claim);
+      const daysFromEvent = (publicationTime - eventTime) / 86400000;
+      const publicationBonus = datedEvent && Number.isFinite(daysFromEvent)
+        ? daysFromEvent < 0 ? -16 : daysFromEvent <= 7 ? 16 : 0
+        : 0;
+      const score = titleOverlap * 4 + contextOverlap * 2 + qualifierOverlap * 12 + propertyBonus + publicationBonus + (institutional ? 6 : 0) - (planning ? 8 : 0);
       candidates.push({url:url.href,title,publisher:url.hostname,score});
     } catch { continue; }
   }
