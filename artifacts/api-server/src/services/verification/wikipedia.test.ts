@@ -136,3 +136,24 @@ test('common descriptive modifiers retain the actual noun in subject fallback',(
  assert.equal(subjectQuery('human heart chambers','A typical adult human heart has chambers.'),'human heart');
  assert.equal(subjectQuery('marine mammal habitat','A marine mammal lives in the ocean.'),'marine mammal');
 });
+
+test('date-fronted attributed claims retain the named speaker rather than a date or job title',()=>{
+ assert.deepEqual(datedEventSubject('On 4 May 2001, government spokesperson Émile Laurent announced that the new rules would take effect immediately.'),{subject:'Émile Laurent',event:'announced',year:'2001'});
+ assert.equal(subjectQuery('blue whale largest fish','The blue whale is the largest living animal.'),'blue whale');
+});
+
+test('institutional external links are bounded discovery candidates, not unrelated or archival links',()=>{
+ const refs='== External links ==\n* [https://www.example.gov/species/blue-whale Species reference]\n* [https://www.example.com/blue-whale Advertisement]\n* [https://archive.org/blue-whale Old archive]\n* [https://www.example.edu/chemistry Unrelated lesson]';
+ const candidates=rankCitationCandidates(refs,'The blue whale is the largest living animal.');assert.deepEqual(candidates.map(c=>c.url),['https://www.example.gov/species/blue-whale']);
+});
+
+test('public heritage metadata discovers the associated official record without deriving a location or verdict',()=>{
+ const text='{{Infobox UNESCO World Heritage Site\n| name = Example Coastal Park\n| ID = 123\n| location = Unverified\n}}';
+ const result=rankCitationCandidates(text,'Example Coastal Park lies off a particular coast.');assert.equal(result[0]?.url,'https://whc.unesco.org/en/list/123/');assert.equal(result[0]?.publisher,'UNESCO');
+ assert.equal(rankCitationCandidates(text,'A different site lies on the coast.').length,0);
+});
+
+test('elevation superlatives rank sources about mountain height ahead of weather equipment',()=>{
+ const wikitext='A mountain has the highest summit. <ref>{{cite web|url=https://example.org/weather|title=Highest weather station on Example Mountain}}</ref><ref>{{cite web|url=https://example.edu/height|title=Elevation of Example Mountain}}</ref>';
+ assert.equal(rankCitationCandidates(wikitext,'Example Mountain has the highest summit above sea level.')[0].url,'https://example.edu/height');
+});

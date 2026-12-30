@@ -62,7 +62,10 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
       // A title about the measured property is more relevant than a title about an unrelated aspect of the same subject.
       const sizeClaim = /\b(?:area|size|largest|smallest|bigger|smaller)\b/i.test(claim);
       const sizeTitle = /\b(?:area|size|square|how big|how large|geographic|geography)\b/i.test(title);
-      const propertyBonus = sizeClaim && sizeTitle ? 8 : 0;
+      const elevationClaim = /\b(?:elevation|sea level|highest summit|highest peak|highest mountain|tallest mountain)\b/i.test(claim);
+      const elevationTitle = /\b(?:highest|tallest)\s+(?:mountain|peak|summit)\b|\b(?:elevation|height|measure height)\b/i.test(title);
+      const incidentalTitle = /\b(?:weather station|camp|garbage|migration|climbers?)\b/i.test(title);
+      const propertyBonus = (sizeClaim && sizeTitle ? 8 : 0) + (elevationClaim && elevationTitle ? 30 : 0) - (elevationClaim && incidentalTitle ? 16 : 0);
       // Publication dates are discovery metadata, not evidence. Favor contemporaneous
       // reporting of a dated event over reports written before the event occurred.
       const claimDate = claim.match(/\b(?:\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})\b/i)?.[0];
@@ -76,6 +79,30 @@ export function rankCitationCandidates(wikitext: string, claim: string): Array<S
       const score = titleOverlap * 4 + contextOverlap * 2 + qualifierOverlap * 12 + propertyBonus + publicationBonus + (institutional ? 6 : 0) - (planning ? 8 : 0);
       candidates.push({url:url.href,title,publisher:url.hostname,score});
     } catch { continue; }
+  }
+  // UNESCO's public site identifier in an infobox is only a discovery pointer.
+  // The institutional record itself must be fetched and supports no automatic verdict.
+  const heritage = wikitext.match(/\{\{Infobox UNESCO World Heritage Site\b([\s\S]{0,3000}?)(?=\n\}\})/i)?.[1];
+  if (heritage) {
+    const id = citationField(heritage, 'ID');
+    const name = citationField(heritage, 'name');
+    if (/^\d{1,6}$/.test(id) && name && overlap(expected,terms(name)) >= 2 && /\b(?:located|lies|coast|country|region|location|heritage|area|criterion|criteria|inscribed)\b/i.test(claim)) {
+      candidates.push({url:`https://whc.unesco.org/en/list/${id}/`,title:name+' — World Heritage List',publisher:'UNESCO',score:70});
+    }
+  }
+  // Institutional external links are discovery metadata, just like citations. They
+  // can recover a reference page that is linked outside inline footnotes.
+  const section = wikitext.match(/==\s*External links\s*==([\s\S]*?)(?=\n==[^=]|$)/i)?.[1] ?? '';
+  for (const match of section.matchAll(/\[(https?:\/\/[^\s\]]+)\s+([^\]]+)\]/gi)) {
+    try {
+      const url = new URL(match[1]);
+      if (!/\.(?:gov|gov\.[a-z]{2}|edu|ac\.[a-z]{2}|int)$/.test(url.hostname) || url.username || url.password || url.port || url.pathname === '/' || /\.(?:pdf|jpg|png|zip|xlsx|mp4)$/i.test(url.pathname)) continue;
+      const title = match[2].replace(/[\[\]{}']/g, '').slice(0,500);
+      const matchingTerms = overlap(expected,terms(title+' '+decodeURIComponent(url.pathname)));
+      if (matchingTerms < 2) continue;
+      url.protocol='https:';url.hash='';
+      candidates.push({url:url.href,title,publisher:url.hostname,score:matchingTerms*4+20});
+    } catch { /* Malformed public discovery URL. */ }
   }
   return candidates.sort((a,b)=>b.score-a.score);
 }
@@ -92,22 +119,30 @@ export function datedEventSubject(claim: string): { subject: string; event: stri
   const event = claim.match(/\b(launched|landed|opened|fell|occurred|took place|were held|was held|announced|signed|won)\b/i);
   if (!year || !event || event.index === undefined) return undefined;
   const prefix = claim.slice(0, event.index).trim().replace(/^(?:The|A|An)\s+/i, "").replace(/^[A-Z][A-Za-z]+[’']s\s+/, "");
-  const subject = prefix.match(/^([A-Z][A-Za-z0-9-]+(?:\s+(?:(?:of|the)\s+)?[A-Z][A-Za-z0-9-]+){1,5})$/)?.[1];
+  const wholeSubject = prefix.match(/^([A-Z][A-Za-z0-9-]+(?:\s+(?:(?:of|the)\s+)?[A-Z][A-Za-z0-9-]+){1,5})$/)?.[1];
+  // Date-fronted, attributed statements may include an occupational description.
+  const speaker = /^(?:On|In)\s/i.test(claim) && /^(?:announced|said|declared)$/i.test(event[1])
+    ? prefix.match(/(\p{Lu}[\p{L}-]+\s+\p{Lu}[\p{L}-]+)$/u)?.[1]
+    : undefined;
+  const subject = wholeSubject ?? speaker;
   if (!subject) return undefined;
   return { subject, event: event[1], year };
 }
+export function numberedSubject(claim: string): string | undefined {
+  return claim.match(/^\s*(?:The\s+)?([A-Z][a-zA-Z-]+\s+\d{1,3})\b/)?.[1];
+}
 export function subjectQuery(query: string, claim: string): string {
-  const identifier = namedIdentifier(claim);
+  const identifier = numberedSubject(claim) ?? namedIdentifier(claim);
   if (identifier) return identifier;
   const words=query.trim().split(/\s+/).filter(word => word && !/^(?:first|second|third|largest|smallest|modern|former|latest|most|new|the|a|an)$/i.test(word)).slice(0,3);
   if (!words.length) return '';
-  const capitalized = claim.match(/\b[A-Z][a-zA-Z-]+(?:\s+(?:of\s+|the\s+)?[A-Z][a-zA-Z-]+){1,3}\b/g) ?? [];
+  const capitalized = claim.match(/\p{Lu}[\p{L}-]+(?:\s+(?:of\s+|the\s+)?\p{Lu}[\p{L}-]+){1,3}/gu) ?? [];
   const named = capitalized.map(phrase=>phrase.replace(/^The\s+/, "")).find(phrase => phrase.split(/\s+/)[0].toLowerCase() === words[0].toLowerCase());
   if (named) return named.slice(0, 120);
   let result=words[0];
   for (const word of words.slice(1)) {
     const phrase=`${result} ${word}`;
-    const descriptiveNoun = result === words[0] && /^(?:human|marine|oceanic|atmospheric|planetary|terrestrial|axial|orbital|mammalian|chemical|electrical|mechanical|thermal)$/i.test(result);
+    const descriptiveNoun = result === words[0] && /^(?:human|marine|oceanic|atmospheric|planetary|terrestrial|axial|orbital|mammalian|chemical|electrical|mechanical|thermal|blue|red|white|black|green|brown|grey|gray)$/i.test(result);
     if (!claim.toLowerCase().includes(phrase.toLowerCase()) || (!descriptiveNoun && !/^[A-Z0-9]/.test(word))) break;
     result=phrase;
   }

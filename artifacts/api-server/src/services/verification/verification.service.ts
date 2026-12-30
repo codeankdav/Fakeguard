@@ -1,4 +1,4 @@
-import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers, datedEventSubject } from './wikipedia.ts';
+import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers, datedEventSubject, numberedSubject } from './wikipedia.ts';
 import { structuredCandidates, olympicEditionUrl, fetchStructuredEvidence, planetReferenceCandidate } from "./structured-public.ts";
 import { PERIODIC_TABLE_URL, periodicTableCandidate, fetchPeriodicTableEvidence } from "./pubchem.ts";
 import { randomUUID } from "node:crypto";
@@ -205,7 +205,7 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
   for (const [claimIndex, claim] of selected.entries()) {
     const remainingClaims = selected.length - claimIndex - 1;
     abortIfNeeded(signal); const query = sanitizeSearchQuery(claim.text); if (!query) continue;
-    const identifier = namedIdentifier(query);
+    const identifier = numberedSubject(query) ?? namedIdentifier(query);
     const submittedPublisher = options.submittedUrl ? sourceKey(options.submittedUrl) : undefined;
     const proposedQuery = sanitizeSearchQuery(claim.searchQuery || query);
     const dated = submittedPublisher ? datedEventSubject(query) : undefined;
@@ -325,6 +325,8 @@ export function selectRelevantPassage(text: string, claim: string): string {
   const frequencies = new Map<string,number>();
   for (const word of documentTokens) frequencies.set(word,(frequencies.get(word) ?? 0)+1);
   const qualifiers = claimQualifiers(claim);
+  const eventTerms = claim.toLowerCase().match(/\b(?:lunar landing|landed|launched|launch|opened|fell|announced|signed|won)\b/g) ?? [];
+  const years = claim.match(/\b(?:18|19|20)\d{2}\b/g) ?? [];
   const reported = claim.match(/\b(?:announced|said|stated|declared|reported|replied)\s+that\s+(.+)$/i)?.[1];
   const phrases = reported ? reported.toLowerCase().match(/[a-z]+/g) ?? [] : [];
   const pairs = phrases.slice(0,-1).map((word,i)=>`${word} ${phrases[i+1]}`).filter(pair=>!/^the | of$|^of |^to | to$|^would | would$/.test(pair));
@@ -336,7 +338,9 @@ export function selectRelevantPassage(text: string, claim: string): string {
     const normalized = rawWindow.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\btakes\b/g,'take');
     const phraseMatches = pairs.filter(pair=>normalized.includes(pair)).length;
     const quotedEnding = phrases.length >= 2 && normalized.includes(phrases.slice(-2).join(" "));
-    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0);
+    // Reward event/date proximity, rather than isolated anniversary or planning dates.
+    const eventDate = eventTerms.length && years.length ? rawWindow.split(/(?<=[.!?])\s+|\n+/).some(sentence=>eventTerms.some(term=>sentence.toLowerCase().includes(term)) && years.some(year=>sentence.includes(year))) : false;
+    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0) + (eventDate ? 20 : 0);
     if(score>bestScore){bestScore=score;bestStart=start;}
   }
   return text.slice(bestStart,bestStart+MAX_PASSAGE_CHARS);
