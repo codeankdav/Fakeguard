@@ -1,4 +1,5 @@
-import { fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers, datedEventSubject, numberedSubject } from './wikipedia.ts';
+import { publicAuthorityFor, searchPublicAuthority } from "./public-authorities.ts";
+import { WikipediaSearchProvider, fetchWikipediaText, wikipediaTitle, publisherDomain, subjectQuery, namedIdentifier, claimQualifiers, datedEventSubject, numberedSubject } from './wikipedia.ts';
 import { structuredCandidates, olympicEditionUrl, fetchStructuredEvidence, planetReferenceCandidate } from "./structured-public.ts";
 import { PERIODIC_TABLE_URL, periodicTableCandidate, fetchPeriodicTableEvidence } from "./pubchem.ts";
 import { randomUUID } from "node:crypto";
@@ -211,12 +212,31 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     const dated = submittedPublisher ? datedEventSubject(query) : undefined;
     const queryKeywords = dated ? sanitizeSearchQuery(`${dated.subject} ${dated.event} ${dated.year}`) : identifier ? sanitizeSearchQuery(`${identifier} ${proposedQuery.replace(/[‐‑‒–—−]/g, "-").replace(new RegExp(identifier, "ig"), " ")}`) : proposedQuery;
     const providersToUse: Promise<SearchResult[]>[] = [];
+    const publicAuthority = providers.search instanceof WikipediaSearchProvider ? publicAuthorityFor(query) : undefined;
+    const independentSpace = providers.search instanceof WikipediaSearchProvider && /\b(?:lunar|moon|spacecraft|space mission|space station)\b/i.test(query) && /\b(?:landed|landing|launch|launched)\b/i.test(query) && /\b(?:19|20)\d{2}\b/.test(query) && Boolean(identifier);
     if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(queryKeywords, { signal, limit: submittedPublisher ? 6 : 3, claimText: query, excludePublisher: submittedPublisher })); }
-    if (providers.factCheck && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
+    if (providers.factCheck && publicAuthority !== "berlin-history" && !independentSpace && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
     const settled = await Promise.allSettled(providersToUse);
     const results = settled.filter((item): item is PromiseFulfilledResult<SearchResult[]> => item.status === 'fulfilled').map(item=>item.value);
     if(settled.length && !results.length) throw (settled[0] as PromiseRejectedResult).reason;
     const discovered = results.slice().reverse().flat().filter((item) => !item.matchedClaim || isExactClaimMatch(claim.text, item));
+    let authorityResults: SearchResult[] = [];
+    if (publicAuthority && searchCalls < maxSearches - remainingClaims && (publicAuthority !== "berlin-history" || searchCalls + 1 < maxSearches - remainingClaims)) {
+      const first = await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250);
+      if (first) {
+        searchCalls++;
+        const second = publicAuthority !== "berlin-history" || await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250);
+        if (second) {
+          if (publicAuthority === "berlin-history") searchCalls++;
+          try { authorityResults = await searchPublicAuthority(publicAuthority, publicAuthority === "medical" ? subjectQuery(queryKeywords, query) : queryKeywords, query, signal); } catch { /* Keep existing discovery if a public directory is unavailable. */ }
+        }
+      }
+    }
+    let independentSpaceResults: SearchResult[] = [];
+    if (independentSpace && providers.search?.searchAuthority && searchCalls < maxSearches - remainingClaims && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) {
+      searchCalls++;
+      try { independentSpaceResults = await providers.search.searchAuthority(queryKeywords, { signal, claimText:query, excludePublisher:"nasa.gov" }); } catch { /* Continue with available sources. */ }
+    }
     let ranked = discovered;
     const directPlanetaryReference = submittedPublisher !== "nasa.gov" && Boolean(planetReferenceCandidate(query));
     const agencyRelevant = !directPlanetaryReference && discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
@@ -258,6 +278,11 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
           ranked=[...(wiki?[wiki]:[]),...institutional,...distinct,...discovered];
         }
       }catch{ /* Preserve evidence candidates found by the original search. */ }
+    }
+    if (authorityResults.length || independentSpaceResults.length) {
+      const wiki = ranked.find(item => wikipediaTitle(item.url));
+      const agency = independentSpaceResults.length ? ranked.find(item => sourceKey(item.url) === "nasa.gov") : undefined;
+      ranked = [...(agency ? [agency] : []), ...authorityResults.slice(0,1), ...independentSpaceResults.slice(0,1), ...(wiki ? [wiki] : []), ...authorityResults, ...ranked];
     }
     const table = periodicTableCandidate(query);
     if (table) ranked = [table, ...ranked.filter(item => wikipediaTitle(item.url)), ...ranked];
@@ -328,6 +353,7 @@ export function selectRelevantPassage(text: string, claim: string): string {
   const frequencies = new Map<string,number>();
   for (const word of documentTokens) frequencies.set(word,(frequencies.get(word) ?? 0)+1);
   const qualifiers = claimQualifiers(claim);
+  const aquaticMedium = /\b(?:seawater|sea water|salt water|saltwater)\b/i.test(claim);
   const eventTerms = claim.toLowerCase().match(/\b(?:lunar landing|landed|launched|launch|opened|fell|announced|signed|won)\b/g) ?? [];
   const years = claim.match(/\b(?:18|19|20)\d{2}\b/g) ?? [];
   const reported = claim.match(/\b(?:announced|said|stated|declared|reported|replied)\s+that\s+(.+)$/i)?.[1];
@@ -345,7 +371,8 @@ export function selectRelevantPassage(text: string, claim: string): string {
     const speakerQuote = attributedTiming && /[“"„][^”"\n]{0,180}\b(?:immediately|without delay|next day|effective)\b[^”"\n]{0,180}[”"]/i.test(rawWindow);
     // Reward event/date proximity, rather than isolated anniversary or planning dates.
     const eventDate = eventTerms.length && years.length ? rawWindow.split(/(?<=[.!?])\s+|\n+/).some(sentence=>eventTerms.some(term=>sentence.toLowerCase().includes(term)) && years.some(year=>sentence.includes(year))) : false;
-    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0) + (eventDate ? 20 : 0) + (speakerQuote ? 35 : 0);
+    const mediumMatch = aquaticMedium && /\b(?:seawater|sea water|salt water|saltwater)\b/i.test(rawWindow) && /\b(?:air|gas|gases)\b/i.test(rawWindow);
+    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0) + (eventDate ? 20 : 0) + (speakerQuote ? 35 : 0) + (mediumMatch ? 35 : 0);
     if(score>bestScore){bestScore=score;bestStart=start;}
   }
   return text.slice(bestStart,bestStart+MAX_PASSAGE_CHARS);
