@@ -239,11 +239,14 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     const candidateTitle = wikiCandidate?.title?.replace(/[‐‑‒–—−]/g,"-").toLowerCase() ?? "";
     const claimYear = query.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
     const datedMatch = Boolean(claimYear && candidateTitle.includes(claimYear) && candidateTitle.includes(entityTerm.split(/\s+/)[0]));
-    const broadWiki=!wikiCandidate || /^list of /i.test(candidateTitle) || (!candidateTitle.includes(entityTerm) && !datedMatch);
+    const directPlanet = planetReferenceCandidate(query);
+    const planetName = directPlanet?.title?.replace(/ facts$/i, "").toLowerCase();
+    const matchingPlanetTitle = planetName && (candidateTitle === planetName || candidateTitle === `${planetName} (planet)`);
+    const broadWiki=!wikiCandidate || /^list of /i.test(candidateTitle) || (planetName ? !matchingPlanetTitle : (!candidateTitle.includes(entityTerm) && !datedMatch));
     if (providers.search?.searchSubject && (broadWiki || Boolean(submittedPublisher)) && !agencyRelevant && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId??'request',options.tokenCost??250)) {
       searchCalls++;
       try {
-        const subject=await providers.search.searchSubject(queryKeywords,{signal,claimText:query,excludePublisher:submittedPublisher});
+        const subject=await providers.search.searchSubject(planetName ? `${planetName} planet` : queryKeywords,{signal,claimText:query,excludePublisher:submittedPublisher});
         if(subject.length){
           const wiki=(!broadWiki && submittedPublisher ? wikiCandidate : undefined) ?? subject.find(item=>wikipediaTitle(item.url));
           const external=[...subject,...discovered].filter(item=>!wikipediaTitle(item.url));
@@ -338,9 +341,11 @@ export function selectRelevantPassage(text: string, claim: string): string {
     const normalized = rawWindow.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\btakes\b/g,'take');
     const phraseMatches = pairs.filter(pair=>normalized.includes(pair)).length;
     const quotedEnding = phrases.length >= 2 && normalized.includes(phrases.slice(-2).join(" "));
+    const attributedTiming = reported && /\b(?:immediately|without delay|next day|effective)\b/i.test(reported) && /\b(?:announced|said|stated|declared|replied|answered)\b/i.test(rawWindow) && /\b(?:immediately|without delay|next day|effective)\b/i.test(rawWindow);
+    const speakerQuote = attributedTiming && /[“"„][^”"\n]{0,180}\b(?:immediately|without delay|next day|effective)\b[^”"\n]{0,180}[”"]/i.test(rawWindow);
     // Reward event/date proximity, rather than isolated anniversary or planning dates.
     const eventDate = eventTerms.length && years.length ? rawWindow.split(/(?<=[.!?])\s+|\n+/).some(sentence=>eventTerms.some(term=>sentence.toLowerCase().includes(term)) && years.some(year=>sentence.includes(year))) : false;
-    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0) + (eventDate ? 20 : 0);
+    const score = tokens.reduce((sum,word)=>sum+(window.has(word)? 1+1/Math.sqrt(frequencies.get(word) ?? 1):0),0) + qualifierMatches * 5 + phraseMatches * 6 + (quotedEnding ? 30 : 0) + (eventDate ? 20 : 0) + (speakerQuote ? 35 : 0);
     if(score>bestScore){bestScore=score;bestStart=start;}
   }
   return text.slice(bestStart,bestStart+MAX_PASSAGE_CHARS);

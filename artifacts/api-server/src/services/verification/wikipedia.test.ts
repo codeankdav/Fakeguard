@@ -157,3 +157,19 @@ test('elevation superlatives rank sources about mountain height ahead of weather
  const wikitext='A mountain has the highest summit. <ref>{{cite web|url=https://example.org/weather|title=Highest weather station on Example Mountain}}</ref><ref>{{cite web|url=https://example.edu/height|title=Elevation of Example Mountain}}</ref>';
  assert.equal(rankCitationCandidates(wikitext,'Example Mountain has the highest summit above sea level.')[0].url,'https://example.edu/height');
 });
+
+test('date-fronted event with a subsequent attributed statement selects the speaker', () => {
+  assert.deepEqual(datedEventSubject('On 4 May 2001 the border opened after Émile Laurent announced that new rules would take effect immediately.'), {subject:'Émile Laurent',event:'announced',year:'2001'});
+});
+
+test('a planetary reference search preserves the disambiguating planet term', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async input => {
+    assert.equal(new URL(String(input)).searchParams.get('gsrsearch'), 'earth planet');
+    return new Response(JSON.stringify({query:{pages:[{title:'Earth',revisions:[{slots:{main:{content:'Earth is a planet.'}}}]}]}}));
+  };
+  try {
+    const candidates = await new WikipediaSearchProvider().searchSubject('earth planet', {claimText:'Earth rotates once per day.'});
+    assert.equal(candidates[0]?.url, 'https://en.wikipedia.org/wiki/Earth');
+  } finally { globalThis.fetch = original; }
+});

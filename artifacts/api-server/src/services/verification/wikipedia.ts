@@ -116,6 +116,8 @@ export function namedIdentifier(text: string): string | undefined {
 // A vehicle, venue or person mentioned afterward should not displace it.
 export function datedEventSubject(claim: string): { subject: string; event: string; year: string } | undefined {
   const year = claim.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
+  const attribution = /^(?:On|In)\s/i.test(claim) ? claim.match(/(\p{Lu}[\p{L}-]+\s+\p{Lu}[\p{L}-]+)\s+(announced|said|declared|stated)\b/u) : null;
+  if (year && attribution) return { subject: attribution[1], event: attribution[2], year };
   const event = claim.match(/\b(launched|landed|opened|fell|occurred|took place|were held|was held|announced|signed|won)\b/i);
   if (!year || !event || event.index === undefined) return undefined;
   const prefix = claim.slice(0, event.index).trim().replace(/^(?:The|A|An)\s+/i, "").replace(/^[A-Z][A-Za-z]+[’']s\s+/, "");
@@ -178,7 +180,7 @@ export class WikipediaSearchProvider implements SearchProvider {
     const subject = alternative ?? primary;
     if(!subject)return [];
     const year = alternative ? claim.match(/\b(?:18|19|20)\d{2}\b/)?.[0] : undefined;
-    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:dated ? `${dated.subject} ${dated.event} ${dated.year}` : alternative ? `${subject} ${primary} ${year ?? ''}`.trim() : subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
+    const body=await wikipediaJson({action:'query',generator:'search',gsrsearch:dated ? `${dated.subject} ${dated.event} ${dated.year}` : alternative ? `${subject} ${primary} ${year ?? ''}`.trim() : /\bplanet$/i.test(query) && query.toLowerCase().startsWith(subject.toLowerCase()) ? query : subject,gsrlimit:'1',gsrnamespace:'0',prop:'revisions',rvprop:'content',rvslots:'main'},options.signal);
     const page=searchPages(body)[0];
     if(!page || !page.title.replace(/[‐‑‒–—−]/g,"-").toLowerCase().includes((alternative ? subject.split(/\s+/)[0] : subject).toLowerCase()))return [];
     const references=rankCitationCandidates(page.revisions?.[0]?.slots?.main?.content??'',options.claimText??query).filter(reference=>publisherDomain(new URL(reference.url).hostname)!==options.excludePublisher && (!alternative || overlap(terms(claim),terms(reference.title ?? '')) >= 2));
