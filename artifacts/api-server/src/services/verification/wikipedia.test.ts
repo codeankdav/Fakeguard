@@ -184,3 +184,30 @@ test('ESA search retains a numbered mission identifier and event phrase', async 
   try { const found = await new WikipediaSearchProvider().searchAuthority('Odyssey 7 lunar landing', {claimText:'Odyssey 7 made its first crewed lunar landing in 1971.',excludePublisher:'nasa.gov'}); assert.equal(found[0]?.url, 'https://www.esa.int/articles/landing-site'); }
   finally { globalThis.fetch = original; }
 });
+
+test('numbered mission discovery reserves both agency searches even when encyclopedia returns no results', async () => {
+  const old = process.env.TRUSTSHIELD_VERIFICATION_ENABLED;
+  process.env.TRUSTSHIELD_VERIFICATION_ENABLED = 'true';
+  const provider = new WikipediaSearchProvider();
+  const calls: string[] = [];
+  const kinds: string[] = [];
+  provider.search = async query => { calls.push(query); return []; };
+  provider.searchAuthority = async (_query, options) => {
+    const host = options?.excludePublisher === 'nasa.gov' ? 'www.esa.int' : 'www.nasa.gov';
+    calls.push(host);
+    return [{ url: `https://${host}/mission/history`, title: 'Odyssey 7 mission history' }];
+  };
+  try {
+    const result = await verifyClaims([{ id: 'c', text: 'Odyssey 7 made its first crewed lunar landing in 1971.', type: 'factual' }], { search: provider }, {
+      maxSearches: 3, maxEvidenceFetches: 3,
+      globalBudget: { reserve: async kind => { kinds.push(kind); return true; } },
+      fetchText: async url => ({ url, contentType: 'text/plain', body: 'Public mission history fixture.' }),
+    });
+    assert.deepEqual(calls, ['Odyssey 7', 'www.esa.int', 'www.nasa.gov']);
+    assert.deepEqual(kinds, ['search', 'search', 'search', 'evidence', 'evidence']);
+    assert.deepEqual(result.evidence.map(record => record.independentSourceKey), ['nasa.gov', 'esa.int']);
+  } finally {
+    if (old === undefined) delete process.env.TRUSTSHIELD_VERIFICATION_ENABLED;
+    else process.env.TRUSTSHIELD_VERIFICATION_ENABLED = old;
+  }
+});

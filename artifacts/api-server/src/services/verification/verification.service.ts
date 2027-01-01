@@ -198,7 +198,7 @@ async function fetchEvidence(claimId: string, claimText: string, result: SearchR
 }
 
 // Only fixed provider names, result counts and enumerated error codes reach logs.
-async function observeAuthoritySearch(provider: "medical" | "ocean" | "berlin-history" | "esa", search: () => Promise<SearchResult[]>): Promise<SearchResult[]> {
+async function observeAuthoritySearch(provider: "medical" | "ocean" | "berlin-history" | "esa" | "nasa", search: () => Promise<SearchResult[]>): Promise<SearchResult[]> {
   const start = Date.now();
   try {
     const results = await search();
@@ -235,7 +235,7 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     const medium = query.match(/\b(?:seawater|sea water|salt water|saltwater|ocean|underwater)\b/i)?.[0];
     const discoveryQuery = acousticComparison && medium ? `sound speed ${medium}${/\bair\b/i.test(query) ? " air" : ""}` : queryKeywords;
     const independentSpace = providers.search instanceof WikipediaSearchProvider && /\b(?:lunar|moon|spacecraft|space mission|space station)\b/i.test(query) && /\b(?:landed|landing|launch|launched)\b/i.test(query) && /\b(?:19|20)\d{2}\b/.test(query) && Boolean(identifier);
-    if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(discoveryQuery, { signal, limit: submittedPublisher ? 6 : 3, claimText: query, excludePublisher: submittedPublisher })); }
+    if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(independentSpace && identifier ? identifier : discoveryQuery, { signal, limit: submittedPublisher ? 6 : 3, claimText: query, excludePublisher: submittedPublisher })); }
     // Reserve domain-specific discovery before optional fact checks and run it in
     // parallel with encyclopedia discovery. The same per-report cap applies.
     let authorityPromise: Promise<SearchResult[]> = Promise.resolve([]);
@@ -256,12 +256,18 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
       const provider = providers.search;
       independentSpacePromise = observeAuthoritySearch("esa", () => provider.searchAuthority!(queryKeywords, { signal, claimText:query, excludePublisher:"nasa.gov" }));
     }
+    let primarySpacePromise: Promise<SearchResult[]> = Promise.resolve([]);
+    if (independentSpace && submittedPublisher !== "nasa.gov" && providers.search?.searchAuthority && searchCalls < maxSearches - remainingClaims && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) {
+      searchCalls++;
+      const provider = providers.search;
+      primarySpacePromise = observeAuthoritySearch("nasa", () => provider.searchAuthority!(queryKeywords, { signal, claimText: query }));
+    }
     if (providers.factCheck && publicAuthority !== "berlin-history" && !independentSpace && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
-    const [settled, authorityResults, independentSpaceResults] = await Promise.all([Promise.allSettled(providersToUse), authorityPromise, independentSpacePromise]);
+    const [settled, authorityResults, independentSpaceResults, primarySpaceResults] = await Promise.all([Promise.allSettled(providersToUse), authorityPromise, independentSpacePromise, primarySpacePromise]);
     const results = settled.filter((item): item is PromiseFulfilledResult<SearchResult[]> => item.status === 'fulfilled').map(item=>item.value);
-    if(settled.length && !results.length && !authorityResults.length && !independentSpaceResults.length) throw (settled[0] as PromiseRejectedResult).reason;
+    if(settled.length && !results.length && !authorityResults.length && !independentSpaceResults.length && !primarySpaceResults.length) throw (settled[0] as PromiseRejectedResult).reason;
     const discovered = results.slice().reverse().flat().filter((item) => !item.matchedClaim || isExactClaimMatch(claim.text, item));
-    let ranked = discovered;
+    let ranked = [...primarySpaceResults, ...discovered];
     const directPlanetaryReference = submittedPublisher !== "nasa.gov" && Boolean(planetReferenceCandidate(query));
     const agencyRelevant = !directPlanetaryReference && discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
     if (providers.search?.searchAuthority && agencyRelevant && searchCalls < maxSearches - remainingClaims && await budget.reserve('search',options.investigationId ?? 'request',options.tokenCost ?? 250)) {
@@ -303,9 +309,9 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
         }
       }catch{ /* Preserve evidence candidates found by the original search. */ }
     }
-    if (authorityResults.length || independentSpaceResults.length) {
+    if (authorityResults.length || independentSpaceResults.length || primarySpaceResults.length) {
       const wiki = ranked.find(item => wikipediaTitle(item.url));
-      const agency = independentSpaceResults.length ? ranked.find(item => sourceKey(item.url) === "nasa.gov") : undefined;
+      const agency = primarySpaceResults.length || independentSpaceResults.length ? ranked.find(item => sourceKey(item.url) === "nasa.gov") : undefined;
       ranked = [...(agency ? [agency] : []), ...authorityResults.slice(0,1), ...independentSpaceResults.slice(0,1), ...(wiki ? [wiki] : []), ...authorityResults, ...ranked];
     }
     const table = periodicTableCandidate(query);

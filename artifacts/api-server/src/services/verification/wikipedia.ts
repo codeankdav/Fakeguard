@@ -194,7 +194,8 @@ export class WikipediaSearchProvider implements SearchProvider {
     const url = new URL('https://www.nasa.gov/wp-json/wp/v2/search');
     // Undated claims need their qualifiers (such as viewing conditions or negation).
     // For dated events, the topic and year avoid over-constraining the website search.
-    const agencyQuery = year ? `${topic} ${year}` : options.claimText || topic;
+    const mission = numberedSubject(options.claimText ?? query);
+    const agencyQuery = year && mission ? mission : year ? `${topic} ${year}` : options.claimText || topic;
     url.searchParams.set('search',agencyQuery.slice(0,240));
     url.searchParams.set('per_page','4');
     const response = await fetch(url,{redirect:'error',headers:{accept:'application/json','user-agent':'TrustShield/1.1 (https://github.com/codeankdav/Fakeguard)'},signal:options.signal ? AbortSignal.any([options.signal,AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000)});
@@ -207,7 +208,7 @@ export class WikipediaSearchProvider implements SearchProvider {
     return data.slice(0,4).flatMap((item:any,index:number)=>{
       try { const source=new URL(item.url);if(source.protocol!=='https:' || source.hostname!=='www.nasa.gov' || source.port || source.username || source.password || source.pathname==='/' || typeof item.title!=='string')return [];
         const title=item.title.slice(0,500); const planning=/\b(celebrate|invites?|readiness|rolls?|target|planned|scheduled|delay|upcoming|update)\b/i.test(title);
-        return [{url:source.href,title,publisher:'NASA',score:overlap(keywords,terms(title))*2-index-(planning?12:0)}];
+        return [{url:source.href,title,publisher:'NASA',score:overlap(keywords,terms(title))*2-index-(planning?12:0)+(mission && title.toLowerCase().trim() === mission.toLowerCase() ? 20 : 0)}];
       }catch{return [];}
     }).sort((a:any,b:any)=>b.score-a.score).slice(0,2);
   }

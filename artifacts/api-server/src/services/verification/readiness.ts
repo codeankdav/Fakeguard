@@ -18,7 +18,7 @@ export function verificationConfigurationChecks(env: NodeJS.ProcessEnv = process
   let namespace = false;
   try { requireRedisNamespaceForVerification(env); namespace = true; } catch { /* fail closed */ }
   const revision = /^[a-f0-9]{40}$/i.test(env.VERCEL_GIT_COMMIT_SHA ?? "") ? env.VERCEL_GIT_COMMIT_SHA!.slice(0, 12) : "unavailable";
-  return { retrievalRevision: "authority-comparison-v3", servingRevision: revision, feature: env.TRUSTSHIELD_VERIFICATION_ENABLED === 'true' ? 'enabled' : 'disabled',
+  return { retrievalRevision: "authority-comparison-v4", servingRevision: revision, feature: env.TRUSTSHIELD_VERIFICATION_ENABLED === 'true' ? 'enabled' : 'disabled',
     providerCredentials: config.missing.some(name => name.includes('KEY') || name.includes('credentials')) ? 'missing' : 'configured; not yet exercised',
     atomicBudget: env.VERIFICATION_BUDGET_ATOMIC === 'true' ? 'configured; live reservation required' : 'disabled',
     dedicatedNamespace: namespace ? 'configured' : 'missing or unsafe',
