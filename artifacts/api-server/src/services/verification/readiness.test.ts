@@ -12,3 +12,10 @@ test('readiness does not expose secrets or mistake configuration for exercised p
  assert.equal(result.feature,'disabled');assert.equal(result.dedicatedNamespace,'missing or unsafe');
  assert.doesNotMatch(JSON.stringify(result),/SECRET/);assert.match(result.providerCredentials,/not yet exercised/);
 });
+
+test('readiness exposes only validated commit identity and a fixed retrieval revision', () => {
+  const checks = verificationConfigurationChecks({VERCEL_GIT_COMMIT_SHA:'a'.repeat(40)});
+  assert.equal(checks.servingRevision,'a'.repeat(12));
+  assert.equal(checks.retrievalRevision,'authority-parallel-v2');
+  assert.equal(verificationConfigurationChecks({VERCEL_GIT_COMMIT_SHA:'SECRET'}).servingRevision,'unavailable');
+});

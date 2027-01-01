@@ -3,9 +3,11 @@ import { WikipediaSearchProvider, fetchWikipediaText, wikipediaTitle, publisherD
 import { structuredCandidates, olympicEditionUrl, fetchStructuredEvidence, planetReferenceCandidate } from "./structured-public.ts";
 import { PERIODIC_TABLE_URL, periodicTableCandidate, fetchPeriodicTableEvidence } from "./pubchem.ts";
 import { randomUUID } from "node:crypto";
+import { logger } from "../../lib/logger.ts";
 import { safeFetchText, SafeFetchError } from "../../lib/safe-fetch.ts";
 import { extractReadableArticleText } from "../inference/url-html-extraction.ts";
 import type { OpenAICompatibleClient } from "../inference/text-inference.service.ts";
+import { VerificationProviderError } from "./types.ts";
 import type { FactCheckProvider, FactualClaim, EvidenceRecord, SearchProvider, SearchResult, VerificationOptions, VerificationResult, RequestBudget, ClaimAssessment, ClaimAssessmentOutcome, VerificationSummary } from "./types.ts";
 import { cachedPublicEvidence, recordVerificationUsage } from "./operational.ts";
 import { requireRedisNamespaceForVerification } from "../../lib/redis-namespace.ts";
@@ -195,6 +197,22 @@ async function fetchEvidence(claimId: string, claimText: string, result: SearchR
   }
 }
 
+// Only fixed provider names, result counts and enumerated error codes reach logs.
+async function observeAuthoritySearch(provider: "medical" | "ocean" | "berlin-history" | "esa", search: () => Promise<SearchResult[]>): Promise<SearchResult[]> {
+  const start = Date.now();
+  try {
+    const results = await search();
+    recordVerificationUsage("search", { latencyMs: Date.now() - start });
+    logger.info({ event: "verification.authority_search", provider, candidates: results.length }, "Public authority discovery completed");
+    return results;
+  } catch (error) {
+    const code = error instanceof SafeFetchError || error instanceof VerificationProviderError ? error.code : error instanceof DOMException && error.name === "AbortError" ? "ABORTED" : "PROVIDER_FAILURE";
+    recordVerificationUsage("search", { latencyMs: Date.now() - start, failure: true });
+    logger.warn({ event: "verification.authority_search_failed", provider, code }, "Public authority discovery unavailable");
+    return [];
+  }
+}
+
 export async function verifyClaims(claims: FactualClaim[], providers: { search?: SearchProvider; factCheck?: FactCheckProvider }, options: VerificationOptions = {}): Promise<VerificationResult> {
   if (!isVerificationEnabled()) return { enabled: false, claims, evidence: [], status: "unavailable", limitation: "Live verification is disabled by feature flag." };
   if (!options.globalBudget && !hasAtomicVerificationBudget()) return { enabled: true, claims, evidence: [], status: "unavailable", limitation: "Live verification remains disabled until an atomic distributed request budget is configured." };
@@ -213,30 +231,36 @@ export async function verifyClaims(claims: FactualClaim[], providers: { search?:
     const queryKeywords = dated ? sanitizeSearchQuery(`${dated.subject} ${dated.event} ${dated.year}`) : identifier ? sanitizeSearchQuery(`${identifier} ${proposedQuery.replace(/[‐‑‒–—−]/g, "-").replace(new RegExp(identifier, "ig"), " ")}`) : proposedQuery;
     const providersToUse: Promise<SearchResult[]>[] = [];
     const publicAuthority = providers.search instanceof WikipediaSearchProvider ? publicAuthorityFor(query) : undefined;
+    const acousticComparison = publicAuthority === "ocean" && /\b(?:sound|acoustic)\b/i.test(query) && /\b(?:speed|faster|slower)\b/i.test(query);
+    const medium = query.match(/\b(?:seawater|sea water|salt water|saltwater|ocean|underwater)\b/i)?.[0];
+    const discoveryQuery = acousticComparison && medium ? `sound speed ${medium}${/\bair\b/i.test(query) ? " air" : ""}` : queryKeywords;
     const independentSpace = providers.search instanceof WikipediaSearchProvider && /\b(?:lunar|moon|spacecraft|space mission|space station)\b/i.test(query) && /\b(?:landed|landing|launch|launched)\b/i.test(query) && /\b(?:19|20)\d{2}\b/.test(query) && Boolean(identifier);
-    if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(queryKeywords, { signal, limit: submittedPublisher ? 6 : 3, claimText: query, excludePublisher: submittedPublisher })); }
-    if (providers.factCheck && publicAuthority !== "berlin-history" && !independentSpace && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
-    const settled = await Promise.allSettled(providersToUse);
-    const results = settled.filter((item): item is PromiseFulfilledResult<SearchResult[]> => item.status === 'fulfilled').map(item=>item.value);
-    if(settled.length && !results.length) throw (settled[0] as PromiseRejectedResult).reason;
-    const discovered = results.slice().reverse().flat().filter((item) => !item.matchedClaim || isExactClaimMatch(claim.text, item));
-    let authorityResults: SearchResult[] = [];
+    if (providers.search && searchCalls < maxSearches && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.search.search(discoveryQuery, { signal, limit: submittedPublisher ? 6 : 3, claimText: query, excludePublisher: submittedPublisher })); }
+    // Reserve domain-specific discovery before optional fact checks and run it in
+    // parallel with encyclopedia discovery. The same per-report cap applies.
+    let authorityPromise: Promise<SearchResult[]> = Promise.resolve([]);
     if (publicAuthority && searchCalls < maxSearches - remainingClaims && (publicAuthority !== "berlin-history" || searchCalls + 1 < maxSearches - remainingClaims)) {
-      const first = await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250);
-      if (first) {
+      if (await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) {
         searchCalls++;
         const second = publicAuthority !== "berlin-history" || await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250);
         if (second) {
           if (publicAuthority === "berlin-history") searchCalls++;
-          try { authorityResults = await searchPublicAuthority(publicAuthority, publicAuthority === "medical" ? subjectQuery(queryKeywords, query) : queryKeywords, query, signal); } catch { /* Keep existing discovery if a public directory is unavailable. */ }
+          const domainQuery = publicAuthority === "medical" ? (query.match(/\bhuman\s+[a-z-]+\b/i)?.[0] ?? subjectQuery(queryKeywords, query)) : query;
+          authorityPromise = observeAuthoritySearch(publicAuthority, () => searchPublicAuthority(publicAuthority, domainQuery, query, signal));
         }
       }
     }
-    let independentSpaceResults: SearchResult[] = [];
+    let independentSpacePromise: Promise<SearchResult[]> = Promise.resolve([]);
     if (independentSpace && providers.search?.searchAuthority && searchCalls < maxSearches - remainingClaims && await budget.reserve("search", options.investigationId ?? "request", options.tokenCost ?? 250)) {
       searchCalls++;
-      try { independentSpaceResults = await providers.search.searchAuthority(queryKeywords, { signal, claimText:query, excludePublisher:"nasa.gov" }); } catch { /* Continue with available sources. */ }
+      const provider = providers.search;
+      independentSpacePromise = observeAuthoritySearch("esa", () => provider.searchAuthority!(queryKeywords, { signal, claimText:query, excludePublisher:"nasa.gov" }));
     }
+    if (providers.factCheck && publicAuthority !== "berlin-history" && !independentSpace && (providers.search ? searchCalls < maxSearches - remainingClaims : searchCalls < maxSearches) && await budget.reserve("fact_check", options.investigationId ?? "request", options.tokenCost ?? 250)) { searchCalls++; providersToUse.push(providers.factCheck.search(query, { signal, limit: 3 })); }
+    const [settled, authorityResults, independentSpaceResults] = await Promise.all([Promise.allSettled(providersToUse), authorityPromise, independentSpacePromise]);
+    const results = settled.filter((item): item is PromiseFulfilledResult<SearchResult[]> => item.status === 'fulfilled').map(item=>item.value);
+    if(settled.length && !results.length && !authorityResults.length && !independentSpaceResults.length) throw (settled[0] as PromiseRejectedResult).reason;
+    const discovered = results.slice().reverse().flat().filter((item) => !item.matchedClaim || isExactClaimMatch(claim.text, item));
     let ranked = discovered;
     const directPlanetaryReference = submittedPublisher !== "nasa.gov" && Boolean(planetReferenceCandidate(query));
     const agencyRelevant = !directPlanetaryReference && discovered.some(item=>item.authorityHint==='nasa') && /\b(?:space|moon|lunar|planet|rocket|telescope|astronaut|orbit|mars|satellite|asteroid|comet|spacecraft|solar|galaxy)\b/i.test(query);
