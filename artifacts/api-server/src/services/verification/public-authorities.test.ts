@@ -26,3 +26,12 @@ test('passage selection preserves the specific medium in a comparison', () => {
   const passage = selectRelevantPassage(text,'Sound travels more slowly in seawater than air.');
   assert.match(passage,/salt water/);
 });
+
+test('separate measured medium excerpts remain verbatim and explicitly mark omitted text', () => {
+  const air = 'The speed of sound in air is about 343 m/s.';
+  const water = 'In salt water, sound travels at around 1500 m/s.';
+  const text = air + ' Background detail.'.repeat(200) + '\n\n' + water;
+  const result = selectRelevantPassage(text, 'Sound travels more slowly in seawater than air.');
+  assert.equal(result, air + '\n\n[…]\n\n' + water);
+  assert.ok(result.length < 2000);
+});

@@ -218,9 +218,10 @@ export class WikipediaSearchProvider implements SearchProvider {
     // Agency search is broad: retain the distinctive mission name and event term.
     const names = subject.split(/\s+/).filter(word => !/^(?:space|telescope|observatory|satellite|mission|spacecraft|probe|rocket)$/i.test(word));
     const vehicle = claim.match(/\b(?:on|aboard|using)\s+(?:an?\s+)?([A-Z][A-Za-z]+(?:[- ]\d+[A-Za-z]?)?)\s+rocket\b/)?.[1];
-    const event = dated?.event === 'launched' ? 'liftoff' : dated?.event ?? '';
+    const event = dated?.event === 'launched' ? 'liftoff' : dated?.event ?? claim.match(/\b(?:lunar landing|landing|launch|liftoff)\b/i)?.[0] ?? '';
+    const missionIdentifier = numberedSubject(claim);
     const url = new URL('https://www.esa.int/api/search');
-    url.searchParams.set('q', [names.at(-1) ?? subject, event, vehicle].filter(Boolean).join(' ').slice(0, 120));
+    url.searchParams.set('q', [missionIdentifier ?? names.at(-1) ?? subject, event, vehicle].filter(Boolean).join(' ').slice(0, 120));
     url.searchParams.set('category', 'news');
     const response = await fetch(url, { redirect: 'error', headers: { accept: 'application/json', 'user-agent': 'TrustShield/1.1 (+https://github.com/codeankdav/Fakeguard)' }, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000) });
     if (!response.ok || !response.body) throw new VerificationProviderError(response.status === 429 ? 'QUOTA_EXHAUSTED' : 'PROVIDER_FAILURE', 'Public agency search unavailable.');

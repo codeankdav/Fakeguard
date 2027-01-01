@@ -173,3 +173,14 @@ test('a planetary reference search preserves the disambiguating planet term', as
     assert.equal(candidates[0]?.url, 'https://en.wikipedia.org/wiki/Earth');
   } finally { globalThis.fetch = original; }
 });
+
+test('ESA search retains a numbered mission identifier and event phrase', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    assert.equal(url.searchParams.get('q'), 'Odyssey 7 lunar landing');
+    return new Response(JSON.stringify({hits:{articles:{results:[{title:'Odyssey 7 landing site',cta:[{url:'/articles/landing-site'}]}]}}}));
+  };
+  try { const found = await new WikipediaSearchProvider().searchAuthority('Odyssey 7 lunar landing', {claimText:'Odyssey 7 made its first crewed lunar landing in 1971.',excludePublisher:'nasa.gov'}); assert.equal(found[0]?.url, 'https://www.esa.int/articles/landing-site'); }
+  finally { globalThis.fetch = original; }
+});
