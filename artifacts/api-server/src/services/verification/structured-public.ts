@@ -22,8 +22,41 @@ export function planetReferenceCandidate(claim: string): SearchResult | undefine
   return { url: new URL(path, 'https://science.nasa.gov').href, publisher: 'NASA Science', title: `${subject} facts` };
 }
 
+// Use the country's published metadata; the claimed city is never encoded as evidence.
+export function capitalCountry(claim: string): { code: string; name: string } | undefined {
+  const name = claim.match(/\b(?:national\s+)?capital(?:\s+city)?\s+of\s+(?:the\s+)?([\p{L}][\p{L} \-]{1,80}?)(?=[.!?,;]|$)/iu)?.[1]?.trim();
+  if (!name) return undefined;
+  const regions = new Intl.DisplayNames(['en'], {type:'region', fallback:'none'});
+  for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+    const code = String.fromCharCode(a,b);
+    const region = regions.of(code);
+    if (region && region.toLowerCase() === name.toLowerCase()) return {code, name:region};
+  }
+  return undefined;
+}
+
+export function extractWorldBankCapital(body: string, country: {code:string;name:string}): string {
+  const parsed = JSON.parse(body);
+  const row = Array.isArray(parsed) && Array.isArray(parsed[1]) && parsed[1].length === 1 ? parsed[1][0] : undefined;
+  if (!row || row.iso2Code !== country.code || typeof row.name !== 'string' || typeof row.capitalCity !== 'string' || !row.capitalCity.trim()) return '';
+  return `World Bank country metadata: ${row.name} (${row.iso2Code}). Capital city: ${row.capitalCity}.`;
+}
+
+// Public institutional reference documents cover broad subject areas. They supply
+// candidate locations only; evidence still comes from a guarded live fetch.
+const INSTITUTIONAL_REFERENCES = [
+  {subject:/\b(?:octopus|octopuses|octopi)\b/i, url:'https://www.nwf.org/Home/Educational-Resources/Wildlife-Guide/Invertebrates/Octopuses',title:'Octopus wildlife guide',publisher:'National Wildlife Federation'},
+  {subject:/\bUnited Nations\b/i, url:'https://www.un.org/about-us',title:'United Nations organizational reference',publisher:'United Nations'},
+  {subject:/\bDeclaration of Independence\b/i, url:'https://www.archives.gov/milestone-documents/declaration-of-independence',title:'Declaration of Independence archival record',publisher:'National Archives'},
+];
+export function isInstitutionalReference(url:string): boolean {
+  return INSTITUTIONAL_REFERENCES.some(reference => reference.url === url);
+}
+
 export function structuredCandidates(claim: string): SearchResult[] {
-  const candidates: SearchResult[] = [];
+  const candidates: SearchResult[] = INSTITUTIONAL_REFERENCES.filter(reference=>reference.subject.test(claim)).map(({url,title,publisher})=>({url,title,publisher}));
+  const country = capitalCountry(claim);
+  if (country) candidates.push({url:`${WORLD_BANK_ORIGIN}/v2/country/${country.code}?format=json`,publisher:"World Bank country metadata",title:`${country.name} country metadata`});
   const planet = planetReferenceCandidate(claim);
   if (planet) candidates.push(planet);
   if (/\b(?:normal boiling point|standard atmospheric pressure|one atmosphere|sea level)\b/i.test(claim)) {
@@ -91,9 +124,11 @@ export async function fetchStructuredEvidence(url: string, claim: string, signal
   const parsed = new URL(url);
   const nist = parsed.origin === NIST_ORIGIN && parsed.pathname === "/cgi/cbook.cgi" && parsed.searchParams.get("Mask")==="4" && parsed.searchParams.get("Units")==="SI" && /^[a-z]+(?:\s+[a-z]+){0,2}$/i.test(parsed.searchParams.get("Name")??"");
   const bank = parsed.origin === WORLD_BANK_ORIGIN && parsed.pathname === `/v2/country/all/indicator/${SURFACE_AREA_INDICATOR}` && parsed.searchParams.get("format")==="json" && parsed.searchParams.get("per_page")==="600" && /^\d{4}:\d{4}$/.test(parsed.searchParams.get("date")??"");
+  const country = capitalCountry(claim);
+  const capital = Boolean(country && parsed.origin === WORLD_BANK_ORIGIN && parsed.pathname === `/v2/country/${country.code}` && parsed.searchParams.get("format") === "json");
   const olympic = olympicEditionUrl(url,claim) === url;
-  if (!nist && !bank && !olympic) return undefined;
-  const response = await safeFetchText(url,{signal,maxRedirects:0,timeoutMs:5000,maxBytes:bank?1024*1024:512000,allowedContentTypes:bank?["application/json"]:["text/html"],userAgent});
-  const body = nist ? extractNistBoilingPoint(response.body) : bank ? extractWorldBankArea(response.body,claim) : extractOlympicEdition(response.body);
+  if (!nist && !bank && !olympic && !capital) return undefined;
+  const response = await safeFetchText(url,{signal,maxRedirects:0,timeoutMs:5000,maxBytes:bank?1024*1024:512000,allowedContentTypes:bank||capital?["application/json"]:["text/html"],userAgent});
+  const body = capital && country ? extractWorldBankCapital(response.body,country) : nist ? extractNistBoilingPoint(response.body) : bank ? extractWorldBankArea(response.body,claim) : extractOlympicEdition(response.body);
   return {url:response.url,contentType:"text/plain",body};
 }

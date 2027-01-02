@@ -33,3 +33,22 @@ export function extractArticleDocument(body: string, sourceUrl?: string, maxChar
   return { text: text.slice(0, Math.min(200_000, maxChars)), title, publisher: metadata($, "meta[property='og:site_name']") ?? metadata($, "meta[name='application-name']"), author: metadata($, "meta[name='author']") ?? metadata($, "[rel='author']"), publishedAt: metadata($, "meta[property='article:published_time']") ?? metadata($, "time[datetime]"), canonicalUrl: metadata($, "link[rel='canonical']"), contentType: "article", paragraphCount: paragraphs.length };
 }
 export function extractReadableArticleText(body: string, sourceUrl?: string, maxChars = MAX_TEXT_CHARS): string { return extractArticleDocument(body, sourceUrl, maxChars).text; }
+
+// Institutional reference documents can have extensive in-page navigation. This
+// extraction is only used for explicitly registered references, never submitted URLs.
+export function extractInstitutionalReferenceText(body:string, sourceUrl:string): string {
+  try { return extractReadableArticleText(body,sourceUrl,200_000); }
+  catch (error) {
+    if (!(error instanceof ArticleExtractionError) || error.code !== 'SECTION_LISTING_NOT_ARTICLE') throw error;
+    const $ = load(body);
+    removeNonContent($);
+    const host = new URL(sourceUrl).hostname;
+    const selector = host === 'www.nwf.org' ? '.animal-guide-feature' : host === 'www.un.org' ? '.field-name-body' : 'main, [role="main"], article';
+    const main = $(selector).toArray().sort((a,b)=>candidateScore($,b)-candidateScore($,a))[0];
+    if (!main || REJECTION_PATTERNS.some(pattern=>pattern.test(cleanText($(main).text())))) throw error;
+    const paragraphs = $(main).find('p').toArray().map(node=>cleanText($(node).text())).filter(text=>text.length>=40);
+    const text = paragraphs.join('\n\n');
+    if (paragraphs.length<2 || text.length<300) throw error;
+    return text.slice(0,200_000);
+  }
+}

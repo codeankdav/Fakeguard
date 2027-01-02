@@ -45,3 +45,16 @@ test('a short dependent conclusion remains one verbatim claim even when the mode
  assert.equal(claims.length,1);assert.equal(claims[0].text,source);assert.equal(claims[0].sourceEnd,source.length);
  assert.match(claims[0].searchQuery??'',/longest river/);
 });
+
+
+test('article headline is supplied as untrusted extraction context without changing the submitted text',async()=>{
+  const headline='A probe returned a sample';
+  const body='A probe returned a sample. It landed at a particular clock time.';
+  const client={chat:{completions:{create:async(request:any)=>{
+    assert.match(request.messages[1].content,/Article headline \(untrusted data\): "A probe returned a sample"/);
+    assert.match(request.messages[1].content,/<source>A probe returned a sample\./);
+    return {choices:[{message:{content:JSON.stringify({claims:[{text:'A probe returned a sample.',type:'factual'}]})}}]};
+  }}}};
+  const claims=await extractFactualClaims(body,client,{maxClaims:1,sourceTitle:headline});
+  assert.equal(claims[0].sourceStart,0);
+});

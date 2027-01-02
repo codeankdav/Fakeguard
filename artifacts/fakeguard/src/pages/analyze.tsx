@@ -14,6 +14,7 @@ const previews = ([[Image, "Image"], [Mic, "Audio"], [Video, "Video"]] as const)
 function readableAnalysisError(error: any): string {
   const payload = error?.data ?? error?.response?.data;
   if (payload?.code === "HOMEPAGE_NOT_ARTICLE") return "This link opens a homepage. Open a specific article and paste its full URL here, or choose Paste text to assess a passage.";
+  if (payload?.code === "HTTP_ERROR" && /HTTP (401|403)/.test(String(payload?.error))) return "The publisher denied automated access to this article. Open it in your browser and paste the text you are allowed to access using Paste text.";
   if (payload?.code === "HTTP_ERROR") return "The publisher returned an error while TrustShield was retrieving this page. You can retry later or open the article and use Paste text for the passage you want assessed.";
   if (payload?.code === "INSUFFICIENT_ARTICLE_CONTENT") return "TrustShield could not find enough readable content on this page. Try a specific article or use Paste text.";
   if (payload?.code === "UNSUPPORTED_CONTENT_TYPE") return "This link does not return a readable HTML or text page. Open it and use Paste text for the content you want assessed.";

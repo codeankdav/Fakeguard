@@ -238,7 +238,7 @@ router.post("/", requireAuth, async (req: any, res) => {
       const verificationKey = process.env.GROQ_API_KEY?.trim();
       const verificationBudget = createVerificationBudget();
       verification = verificationKey && verificationBudget
-        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), createVerificationInvestigationId(), {submittedUrl: finalSourceUrl})
+        ? await runVerification(textToAnalyze, createGroqClient(verificationKey), verificationBudget, createVerificationProviders(), createVerificationInvestigationId(), {submittedUrl: finalSourceUrl, sourceTitle: extractedTitle})
         : { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification is enabled but its provider credential or atomic budget is unavailable." } };
     } catch {
       verification = { ...verification, enabled: true, summary: { ...verification.summary, text: "Verification configuration is incomplete. No source search was performed." } };

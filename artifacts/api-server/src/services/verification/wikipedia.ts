@@ -1,3 +1,4 @@
+import { capitalCountry } from "./structured-public.ts";
 import { VerificationProviderError, type SearchProvider, type SearchResult } from './types.ts';
 
 // Fixed public endpoint, no credentials, redirects or model-selected hosts.
@@ -173,7 +174,8 @@ export class WikipediaSearchProvider implements SearchProvider {
   async searchSubject(query:string, options:{signal?:AbortSignal;claimText?:string;excludePublisher?:string}={}):Promise<SearchResult[]> {
     const claim = options.claimText ?? query;
     const dated = options.excludePublisher ? datedEventSubject(claim) : undefined;
-    const primary = dated?.subject ?? subjectQuery(query, claim);
+    const capitalCountryName = capitalCountry(claim)?.name;
+    const primary = capitalCountryName ?? dated?.subject ?? subjectQuery(query, claim);
     // For URL verification, seek references attached to another specific entity or event in the claim.
     const entities = (claim.match(/\b[A-Z][a-zA-Z-]+(?:\s+(?:of\s+|the\s+)?[A-Z][a-zA-Z-]+){1,3}\b|\b[A-Z][a-zA-Z-]+\s+\d{1,3}\b/g) ?? []).map(value=>value.replace(/^The /, ""));
     const alternative = options.excludePublisher && !dated ? entities.find(value=>/\d/.test(value) && !primary.toLowerCase().includes(value.toLowerCase())) ?? entities.find(value=>!primary.toLowerCase().includes(value.toLowerCase()) && !value.toLowerCase().includes(primary.toLowerCase())) : undefined;

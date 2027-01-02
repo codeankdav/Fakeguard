@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { structuredCandidates, extractNistBoilingPoint, extractOlympicEdition, olympicEditionUrl, extractWorldBankArea } from "./structured-public.ts";
+import { structuredCandidates, extractNistBoilingPoint, extractOlympicEdition, olympicEditionUrl, extractWorldBankArea, capitalCountry, extractWorldBankCapital, isInstitutionalReference } from "./structured-public.ts";
 
 test("normal boiling-point source selects public labelled table values and converts Kelvin",()=>{
  const claim="Pure ethanol boils at approximately 78 degrees Celsius at standard atmospheric pressure.";
@@ -30,4 +30,20 @@ test('planetary reference discovery selects official NASA facts pages across the
  for(const planet of planets){const result=structuredCandidates(`${planet} has a particular orbital period.`);assert.equal(result.length,1);assert.equal(new URL(result[0].url).hostname,'science.nasa.gov');assert.match(new URL(result[0].url).pathname,new RegExp(`^/${planet.toLowerCase()}/.*facts/`));}
  assert.equal(structuredCandidates('Mars mission spacecraft landed in 2021.').length,0);
  assert.equal(structuredCandidates('Mercury is a chemical element.').length,0);
+});
+
+
+test('capital discovery uses country metadata independent of claimed city',()=>{
+  const claim='Toronto is the official national capital city of Canada.';
+  const country=capitalCountry(claim)!;
+  assert.deepEqual(country,{code:'CA',name:'Canada'});
+  assert.equal(structuredCandidates(claim)[0].url,'https://api.worldbank.org/v2/country/CA?format=json');
+  assert.match(extractWorldBankCapital(JSON.stringify([{},[{name:'Canada',iso2Code:'CA',capitalCity:'Ottawa'}]]),country),/Capital city: Ottawa/);
+  assert.equal(extractWorldBankCapital(JSON.stringify([{},[{name:'Mexico',iso2Code:'MX',capitalCity:'Mexico City'}]]),country),'');
+});
+test('institutional sources are fixed public candidates without verdict data',()=>{
+  const [candidate]=structuredCandidates('The United Nations has a particular membership structure.');
+  assert.equal(candidate.url,'https://www.un.org/about-us');
+  assert.equal(isInstitutionalReference(candidate.url),true);
+  assert.equal(isInstitutionalReference('https://www.un.org.evil.test/about-us'),false);
 });
